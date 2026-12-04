@@ -12,9 +12,10 @@ Many streams joining one river.
 - **Each doubling of consumers nearly doubles throughput.** 1.98× with two, 3.87× with four.
 
 > **Status: in development.** Phases A and B are complete and their gates pass — Phase B's gate is a
-> clean ThreadSanitizer run on both x86-64 and ARM64. Phase C is under way: the drain seam is in,
-> variable-length events are not. See [docs/PLAN.md](docs/PLAN.md) for the roadmap and the phase
-> gates. Not yet released, not yet API-stable.
+> clean ThreadSanitizer run on both x86-64 and ARM64. Phase C is under way: variable-length events
+> (`bytes_pipeline`) are in and tested, and the phase gate is still open. See
+> [docs/PLAN.md](docs/PLAN.md) for the roadmap and the phase gates. Not yet released, not yet
+> API-stable.
 
 ## What it's for
 
@@ -129,6 +130,43 @@ pipe.start(std::span<counting_sink* const>(ptrs, 4));
 
 Anything other than exactly one sink per consumer throws `std::invalid_argument`. Sharding is worth
 it when the **sink**, not the queue, is the bottleneck — see the numbers below.
+
+### Variable-length events
+
+`bytes_pipeline<>` carries events of any length up to half a ring, as framed bytes, with no copy on
+the consumer side: the sink is handed the ring's own memory. Producers can write in place too.
+
+```cpp
+tributary::options opt;
+opt.ring_capacity = 1 << 20;   // bytes, per producer
+opt.drain_batch   = 64 << 10;  // bytes: the largest single sink call
+
+struct frame_sink {
+    // A run of whole frames, straight out of ring memory. Write it out as-is, or decode it here.
+    std::size_t write(std::span<const std::byte> frames) noexcept {
+        tributary::for_each_event(frames, [](std::span<const std::byte> payload) { /* ... */ });
+        return frames.size();
+    }
+};
+
+tributary::bytes_pipeline<> pipe(opt);
+frame_sink sink;
+pipe.start(sink);
+
+auto h = pipe.register_producer();
+if (auto c = h.try_claim(256); c.valid()) {     // reserve ring memory
+    const std::size_t n = format_into(c.bytes()); // write straight into it
+    h.commit(c, n);                               // publish what was used
+}
+h.push(std::as_bytes(std::span(line)));          // or copy in bytes already in hand
+```
+
+Each event is an 8-byte header, the payload, and padding to an 8-byte boundary — the format is in
+[event.hpp](include/tributary/event.hpp). A sink also sees **padding frames**, which fill the end of
+the ring before it wraps so that no event is ever split; `for_each_event` skips them. A sink may
+accept a byte count that ends partway through an event, like a socket taking a short write: exactly
+those bytes are released, and the next offer resumes from the next byte. For that reason, decode
+with `for_each_event` only in a sink that accepts whole frames.
 
 ## Measured
 
@@ -264,7 +302,8 @@ socket-shaped one implementing all three members.
 - **Per-producer ordering.** Not global ordering. That is the trade that buys the whole
   architecture.
 - **`pushed + dropped == offered`, exactly.** Drops are counted per producer, never silent.
-- **Bounded memory.** `max_producers × ring_capacity × sizeof(T)`, and rings are allocated on
+- **Bounded memory.** `max_producers × ring_capacity × sizeof(T)` (`ring_capacity` is already in
+  bytes for a `bytes_pipeline`), and rings are allocated on
   registration, so unused slots cost nothing.
 - **Producers never block indefinitely.** Both overload policies terminate; the only question is how
   long they try.
@@ -432,12 +471,10 @@ production.
 - **Done.** Fixed-size events, per-producer SPSC rings, the active-bitmap wakeup handshake,
   consumer sharding, bounded two-mode shutdown, NUMA binding and consumer pinning, and both halves
   of the extension seam a second event model plugs into.
-- **Next (Phase C).** Variable-length events: a `bytes_channel`, zero-copy `try_claim`/`commit`,
-  and frame-boundary partial release. The seam is already in and already exercised — `Drain` as
-  `basic_pipeline`'s third parameter for the consumer side, `claimable_channel` and
-  `producer::try_claim`/`commit` for the producer side — so the ordering arguments do not have to
-  be written twice. `test_seam.cpp` runs a variable-length channel and a zero-copy drain strategy
-  through a real pipeline today, standing in for the channel that does not exist yet.
+- **In progress (Phase C).** Variable-length events: `bytes_channel`, `zero_copy_drain` and
+  `bytes_pipeline` are in, with zero-copy `try_claim`/`commit` on the producer side and exact-count
+  partial release on the consumer side. Still open: the phase gate (ThreadSanitizer in CI, and a
+  profile showing no staging copy) and a benchmark for the bytes path.
 - **Later (Phase D).** `DESIGN.md`, MSVC and macOS in CI, the `TRIBUTARY_CACHE_LINE=128` build,
   clang-tidy and clang-format gates, and an `example/` built against the installed package.
 

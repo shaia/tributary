@@ -20,6 +20,10 @@ struct stats {
     // never silent: a pipeline that quietly discards telemetry is worse than
     // one that fails loudly, because the loss is invisible precisely when the
     // system is in trouble and you most need the data.
+    //
+    // pushed and dropped count events for every pipeline. consumed and
+    // high_water count whatever the channel stores: events for a fixed-size
+    // pipeline, bytes (frames, padding included) for a variable-length one.
     std::uint64_t pushed = 0;
     std::uint64_t dropped = 0;
     std::uint64_t consumed = 0;
