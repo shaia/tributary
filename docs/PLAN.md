@@ -579,9 +579,15 @@ reading against the argument there before being believed. Nothing to read.
   drops. Mutation-checked: an unaligned peek cap, frame-boundary rounding, unzeroed slack and a
   missing padding header each fail the suite.
 - **Gate:** ASan + TSan clean; no staging copy in the profile. *ASan:* `test_bytes` and `test_seam`
-  are clean under clang ASan on Windows; it is not in CI yet. *TSan:* CI's two legs, on the PR that
-  lands this. *Profile:* not taken. By construction `zero_copy_drain` has no buffer to copy into,
-  but the gate asks for the profile, not for the argument.
+  are clean under clang ASan on Windows; it is not in CI yet. *TSan:* clean on both legs, first run,
+  against `18dd420` (PR #6) with the Phase B configuration — clang 18.1.3, `RelWithDebInfo`,
+  `halt_on_error=1 exitcode=66`. 9/9 suites on each; `test_bytes` took 1.36 s on arm64 and 1.22 s
+  on x64, and its binary carries the `_thread` suffix, so it ran under the sanitizer rather than
+  being skipped. This is the first time `bytes_channel`'s acquire/release pairs on `head_`/`tail_`,
+  the consumer-private frame cursor, and the now-atomic test-sink counters met a race detector, and
+  the arm64 leg is the one that could have disagreed. *Profile:* not taken. By construction
+  `zero_copy_drain` has no buffer to copy into, but the gate asks for the profile, not for the
+  argument.
 - A `bytes` phase in `bench/`, so the gate's profile has something representative to run.
 
 ### Phase D — packaging, CI, docs
