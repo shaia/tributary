@@ -86,11 +86,13 @@ void test_stalled_sink_recovers() {
         for (std::uint32_t s = 1; s <= kEvents; ++s) h.push(make_event(h.id(), s));
     }
 
-    // Let the consumer discover the refusal, drain what it can, and go quiet.
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    // Wait for the consumer to discover the refusal, drain what it can, and go
+    // quiet with the remainder still owed. Not a fixed sleep: see wait_until in
+    // harness.hpp for why that fails under load.
+    const bool quiet = wait_until([&sink] { return sink.idle_calls_while_owed() > 0; });
     check(sink.refusals() > 0, "the sink refused at least one batch");
     check_eq(sink.events(), 0, "nothing was delivered while the sink was closed");
-    check(sink.idle_calls() > 0, "on_idle() was called while the pipeline was quiet");
+    check(quiet, "on_idle() was called while the pipeline was quiet and still owed");
 
     // Recover. Crucially, push nothing more: only on_idle() can get this
     // unstuck, which is exactly the case that used to strand the remainder.
