@@ -20,13 +20,16 @@
 //                      both a staging buffer and a fixed element size.
 //   claimable_channel  + try_claim/commit, the *producer* side. Reserve ring
 //                      memory, write into it directly, publish.
+//   peekable_channel   + peek/release, the zero-copy *consumer* side. Hand the
+//                      sink ring memory, then free what it accepted.
 //
-// The last two are not opposites and a channel may satisfy either, both, or
-// neither. They are separate because they are the two ends of the same
-// avoid-a-copy argument, and a channel can want one end without the other.
-// `fixed_channel` satisfies staged_channel only, and that is not a gap in it:
-// for a 32-byte event the copy is ~1-2 ns and buys batching across many rings
-// into one sink call, which is the better trade at that size.
+// staged_channel and claimable_channel are not opposites and a channel may
+// satisfy either, both, or neither. They are separate because they are the two
+// ends of the same avoid-a-copy argument, and a channel can want one end
+// without the other. `fixed_channel` satisfies staged_channel only, and that is
+// not a gap in it: for a 32-byte event the copy is ~1-2 ns and buys batching
+// across many rings into one sink call, which is the better trade at that size.
+// `bytes_channel` satisfies the other two and not staged_channel.
 
 #include "traits.hpp"
 
@@ -115,6 +118,20 @@ concept claimable_channel =
         // claimed. Committing more than was claimed is the caller's bug.
         { ch.commit(cl, n) } noexcept;
     };
+
+// Additionally drainable in place: what `zero_copy_drain` asserts, and the
+// consumer-side counterpart of staged_channel.
+//
+// `peek(max)` returns published bytes straight out of ring memory, contiguous,
+// ending on an event boundary at or before `max` units unless the first event
+// alone is larger -- a cap that could return nothing would stall the drain.
+// `release(n)` frees the first `n` units of the last peek, where `n` is exactly
+// what the sink accepted. The span is valid until that release.
+template <class C>
+concept peekable_channel = channel_for<C> && requires(C& ch, std::size_t n) {
+    { ch.peek(n) } noexcept -> std::same_as<typename C::batch_type>;
+    { ch.release(n) } noexcept;
+};
 
 }  // namespace TRIBUTARY_ABI
 }  // namespace tributary

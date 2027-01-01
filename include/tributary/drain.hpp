@@ -12,7 +12,7 @@
 //               copy is ~1-2 ns and buys batching, so it is the right trade.
 //   zero-copy   hand the sink the ring's own memory. For a 500-byte log line
 //               the copy is real and there are fewer events per batch, so
-//               cross-ring batching matters less than not copying. (Phase C.)
+//               cross-ring batching matters less than not copying.
 //
 // Different regimes, different answers -- not an inconsistency. Splitting it
 // here rather than forking basic_pipeline keeps one copy of the ordering
@@ -82,6 +82,16 @@ concept drains_into = drain_for<D> && requires(D& d, Channel& ch, S& sink) {
     { d.flush(sink) } -> std::convertible_to<std::size_t>;
 };
 
+// Opt-in, detected: the strategy's flush() frees ring memory itself, so what it
+// returns is consumption the pipeline must count -- not only what take()
+// returned. A staging strategy's flush empties its own buffer, which take()
+// already counted on the way in, so for it this must stay false or every event
+// is counted twice.
+template <class D>
+concept flush_releases_ring = requires {
+    requires D::flush_releases_ring;
+};
+
 // TWO RULES FOR A STRATEGY THAT STAGES NOTHING.
 //
 // Note that `pending()` and `flush()` are handed no channel. A staging strategy
@@ -101,9 +111,10 @@ concept drains_into = drain_for<D> && requires(D& d, Channel& ch, S& sink) {
 //    written down because it rests on an invariant somewhere else.
 //    `reclaim_retired` publishes a slot `free` only after finding its ring
 //    empty, so a ring is never recycled while it still holds events. A
-//    zero-copy strategy is owed a retry exactly when it has released nothing,
-//    which means the ring is non-empty, which means the slot cannot be
-//    reclaimed underneath it. `commission` allocates only when the slot has no
+//    zero-copy strategy is owed a retry exactly when the sink took less than
+//    it was offered, so the unaccepted remainder is still in the ring, which is
+//    therefore non-empty, which means the slot cannot be reclaimed underneath
+//    it. `commission` allocates only when the slot has no
 //    channel, so a recycled slot does not replace the object either.
 //
 // 2. ONCE THE SINK REFUSES WITHIN A PASS, STOP OFFERING until a flush succeeds,
@@ -210,6 +221,98 @@ private:
     std::vector<value_type> stage_;
     std::size_t staged_{0};      // events written into stage_
     std::size_t stage_head_{0};  // events already accepted by the sink
+    std::size_t drain_batch_;
+    TRIBUTARY_NO_UNIQUE_ADDRESS detail::counter<Traits::collect_stats> backpressure_;
+};
+
+// Hand-the-sink-the-ring drain, for a channel that can be read in place.
+//
+// One sink call per contiguous run of one ring: there is no buffer to gather
+// several rings into, and that is the trade, not an omission. Each call is
+// capped at drain_batch units -- bytes, for bytes_channel -- so a hot producer
+// cannot monopolise a pass, and batch_capacity is ignored, since there is
+// nothing to size.
+//
+// Releases exactly what the sink accepted, mid-event included. A short accept
+// is the sink saying "these bytes are gone", the way write(2) does, and
+// re-offering them would have a socket sink send them twice. The remainder
+// stays in the ring, where the memory bound and the drop policy already apply
+// to it -- which is what makes backpressure end-to-end here rather than deferred
+// into a buffer of the strategy's own.
+//
+// Implements both rules stated above for a strategy that stages nothing.
+template <class Channel, class Traits = default_traits>
+class zero_copy_drain {
+    static_assert(peekable_channel<Channel>,
+                  "zero_copy_drain hands the sink ring memory with peek(max) and frees it with "
+                  "release(n); a channel without those -- a copying one -- wants staged_drain");
+
+public:
+    using channel_type = Channel;
+    using batch_type = typename Channel::batch_type;
+
+    // flush() retries the owed ring and releases what the sink takes from it.
+    static constexpr bool flush_releases_ring = true;
+
+    explicit zero_copy_drain(const drain_config& cfg) : drain_batch_(cfg.drain_batch) {}
+
+    // Rule 2: once the sink has refused, offer it no *other* channel until the
+    // owed one is cleared, so at most one channel is ever owed.
+    //
+    // The owed channel itself is retried here, though, whenever the pass
+    // reaches it -- its bitmap bit stays set while it holds events, so that is
+    // every pass. Returning 0 for it too would be correct and slow: a socket
+    // that took a short write would wait out the consumer's whole spin-and-
+    // yield ladder before the idle path retried it. staged_drain gets the same
+    // per-pass retry by flushing inside take.
+    //
+    // Returns what was released from `ch`, which for this strategy is also
+    // what the sink accepted -- there is no in-between to hold the difference.
+    template <class S>
+    std::size_t take(Channel& ch, S& sink) {
+        if (owed_ != nullptr && owed_ != &ch) return 0;
+        owed_ = nullptr;  // retried below; a short accept records it again
+        std::size_t got = 0;
+        // A loop rather than one offer, so the bytes after a wrap point go out
+        // in the same pass rather than waiting for the next one.
+        while (got < drain_batch_) {
+            const std::size_t n = offer(ch, sink, drain_batch_ - got);
+            got += n;
+            if (n == 0 || owed_ != nullptr) break;
+        }
+        return got;
+    }
+
+    // The retry, from the idle path and from shutdown. Rule 1: the channel was
+    // recorded by take(), since neither this signature nor pending()'s has one.
+    template <class S>
+    std::size_t flush(S& sink) {
+        if (owed_ == nullptr) return 0;
+        Channel& ch = *owed_;
+        owed_ = nullptr;
+        return offer(ch, sink, drain_batch_);
+    }
+
+    [[nodiscard]] bool pending() const noexcept { return owed_ != nullptr; }
+    [[nodiscard]] std::uint64_t backpressure() const noexcept { return backpressure_.get(); }
+
+private:
+    template <class S>
+    std::size_t offer(Channel& ch, S& sink, std::size_t max) {
+        const batch_type b = ch.peek(max);
+        if (b.empty()) return 0;
+
+        const std::size_t n = std::min(sink.write(b), b.size());
+        ch.release(n);
+        if (n < b.size()) {
+            backpressure_.bump();
+            owed_ = &ch;
+        }
+        return n;
+    }
+
+    // Consumer-local, 24 bytes. owed_ cannot dangle: see rule 1 above.
+    Channel* owed_ = nullptr;
     std::size_t drain_batch_;
     TRIBUTARY_NO_UNIQUE_ADDRESS detail::counter<Traits::collect_stats> backpressure_;
 };

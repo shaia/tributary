@@ -124,9 +124,19 @@ Padding frames reach the sink as an explicit, documented wire element (as Aeron 
 `peek()` O(1) instead of a header walk. `for_each_event(span, fn)` skips them for in-process
 decoders.
 
-Partial accept rounds the sink's accepted count **down to a frame boundary** and releases only that,
-re-offering the rest. The sink never buffers, so memory stays bounded by the rings — this is what
+Partial accept releases **exactly** the sink's accepted count, mid-frame included, and re-offers the
+rest from the next byte. The sink never buffers, so memory stays bounded by the rings — this is what
 makes backpressure end-to-end rather than deferred into a `pending_` vector.
+
+*Amended when the channel was built.* This paragraph originally said to round the accepted count
+**down to a frame boundary** and re-offer the partial frame. That is wrong for the sink this path
+exists for: a socket that took a short write has already sent those bytes, and re-offering them sends
+them twice. `write(2)` semantics — the count is what is gone — are right for a byte-stream sink, and
+cost nothing for a decoding sink, which accepts whole frames anyway. The price is one
+consumer-private cursor in `bytes_channel` (`c_next_frame_`, the next frame start at or after head),
+so a capped `peek()` still ends batches on a frame boundary even when head is mid-frame.
+`test_bytes.cpp` holds it with a sink that takes 7 bytes per call, so nearly every accept ends
+mid-frame, and asserts the byte stream it wrote decodes to exactly what was pushed.
 
 **Why fixed and bytes channels differ:** for 32-byte events the staging copy is ~1–2 ns and buys
 batching across many rings into one sink call. For a 500-byte log line the copy is real and there are
@@ -533,10 +543,81 @@ reading against the argument there before being believed. Nothing to read.
   both. The change is additive. `test_seam.cpp` stands a variable-length channel and a zero-copy
   strategy up in place of the shipped pair and runs a real pipeline through them, so the seam is
   known to work rather than hoped to.
-- `event.hpp`, `bytes_channel`, zero-copy `try_claim`/`commit`, frame-boundary partial release
-- Tests: wrap-with-padding, exact payload round-trip, zero-length and maximum-size events, and a
-  partial-accept sink asserting the output is exactly the concatenation of what was pushed
-- **Gate:** ASan + TSan clean; no staging copy in the profile
+- [x] `event.hpp`, `bytes_channel`, `zero_copy_drain`, `bytes_pipeline`; zero-copy
+  `try_claim`/`commit`; exact-count partial release (amended from frame-boundary rounding — see
+  "Variable-length events" above).
+
+  Four decisions in it that are not obvious from the code alone:
+
+  **`try_claim` writes nothing.** The padding frame a wrap needs and the data frame's header are both
+  written by `commit`, immediately before the release store. An abandoned claim leaves no trace, so
+  `claimable_channel`'s deliberate lack of `abort` still holds: the case it anticipated, a channel
+  that pads eagerly, did not arise.
+
+  **The largest frame is half the ring.** With pad-to-wrap a frame needs contiguous space, and on an
+  empty ring with head at offset *o* the longest contiguous run is max(*o*, capacity − *o*) ≥
+  capacity/2. Anything up to half always fits eventually; anything larger could be refused forever
+  on an empty ring, so it is refused always and counted as a drop. Tested at every head offset.
+
+  **`zero_copy_drain::take` retries the ring it is owed.** Rule 2 forbids offering *other* rings
+  while one is owed, not retrying that one. Returning 0 for it as well was correct and slow: a
+  short write waited out the consumer's whole spin-and-yield ladder before the idle path retried it.
+
+  **A flush that frees ring memory is consumption.** `consumed` was bumped only from `take`, which
+  for `staged_drain` is all of it. A zero-copy `flush` releases ring memory itself, and the first
+  run under-counted by exactly those bytes (32769 of 65536). The pipeline now routes every flush
+  through `flush_drain`, which also counts it when the strategy declares `flush_releases_ring`.
+  For `staged_drain` that is an `if constexpr` on false: `test_pipeline.cpp` compiles to identical
+  code against `main` — 533 functions, none differing once assembler comments are stripped.
+
+  Units: `pushed`/`dropped` stay in events; `consumed`, `high_water`, `ring_capacity` and
+  `drain_batch` are in bytes for a `bytes_pipeline`. `batch_capacity` is unused there.
+- [x] Tests (`test_bytes.cpp`, 83 checks): wrap-with-padding, exact payload round-trip, zero-length
+  and maximum-size events, slack zeroing, abandoned claims, full-and-recover, randomised capped peeks
+  with short accepts, a two-thread stress, and through a pipeline: six producers decoded in the
+  sink, a 7-bytes-per-call sink, a stalled sink that recovers, and oversized events as counted
+  drops. Mutation-checked: an unaligned peek cap, frame-boundary rounding, unzeroed slack and a
+  missing padding header each fail the suite.
+- [x] A `bytes` phase in `bench/` (`bench/bytes.cpp`, Phase 6, runnable standalone via
+  `tributary_bench bytes`), so the gate's profile has something representative to run without mixing
+  `staged_drain` from Phases 1–5 into the sample set. Part 1 validates framing, exact byte/event
+  accounting, and per-producer order across 8 producers × 50k mixed 64–512 B events through
+  `for_each_event`; Part 2 sweeps 4 saturating producers (`try_claim`/`commit`, 1 MiB rings, 64 KiB
+  drain cap) across fixed and mixed payload sizes (67 checks, 0 failed):
+
+  ```text
+  payload       | offered M/s  accepted | sustained M/s  wire GiB/s | avg batch KiB
+  --------------+-----------------------+---------------------------+--------------
+  64 B          |      230.70     99.1% |        227.16       15.23 |           1.8
+  256 B         |      288.19     73.4% |        211.48       52.01 |          14.6
+  512 B         |      297.94     57.7% |        176.96       85.72 |          21.6
+  1024 B        |      246.53     41.6% |         94.50       90.83 |          19.9
+  mixed 64..512 |      576.75      8.5% |         47.59       13.23 |          30.5
+  ```
+
+  Measured on 24-thread x86-64, clang 23.1.6, `-O3`, Release.
+- [x] **Gate:** ASan + TSan clean; no staging copy in the profile. *ASan:* `test_bytes` and
+  `test_seam` are clean under clang ASan on Windows; it is not in CI yet. *TSan:* clean on both
+  legs, first run, against `18dd420` (PR #6) with the Phase B configuration — clang 18.1.3,
+  `RelWithDebInfo`, `halt_on_error=1 exitcode=66`. 9/9 suites on each; `test_bytes` took 1.36 s on
+  arm64 and 1.22 s on x64, and its binary carries the `_thread` suffix, so it ran under the
+  sanitizer rather than being skipped. This is the first time `bytes_channel`'s acquire/release
+  pairs on `head_`/`tail_`, the consumer-private frame cursor, and the now-atomic test-sink counters
+  met a race detector, and the arm64 leg is the one that could have disagreed. *Profile:* taken at
+  2 kHz against `tributary_bench bytes` (`RelWithDebInfo` with CodeView PDB, symbolized with
+  `llvm-symbolizer --inlines`, 107,499 total samples: 11,871 consumer, 47,416 producer) and paired
+  with `llvm-objdump` on `bytes.cpp.obj`:
+  - **Zero staging copies in the consumer profile (0 / 11,871 consumer samples)** in `memcpy`,
+    `memmove`, `memset`, `staged_drain`, `pop_batch`, or any allocator, and `llvm-objdump` confirms
+    zero calls to `memcpy`, `memmove`, or `memset` anywhere in the consumer drain path.
+  - Consumer CPU breakdown: **53.9%** in `bytes_channel::peek` (49.2% at `bytes_channel.hpp:238`,
+    the capping header-walk loop when a ring builds >64 KiB backlog), **37.5%** in
+    `wire_sink::write` (the sink's own sampled touch), **6.2%** in atomic loads (`tail_` / active
+    bitmap), and **2.4%** across `read_header`, `zero_copy_drain`, `head_` store, and OS wait/yield.
+  - That 49.2% in `peek`'s capping walk explains the `mixed 64..512` row above: at constant payload
+    size the hardware stride prefetcher predicts the header walk, whereas variable lengths turn it
+    into a data-dependent pointer chase once the ring backs up past `drain_batch`. A real
+    observation from taking the profile rather than arguing from construction.
 
 ### Phase D — packaging, CI, docs
 

@@ -68,11 +68,14 @@ struct options {
     std::size_t ring_capacity = 4096;
 
     // Consumer staging buffer, in events. One sink call covers up to this
-    // many events across all of a shard's rings.
+    // many events across all of a shard's rings. Unused by a variable-length
+    // pipeline, which stages nothing.
     std::size_t batch_capacity = 2048;
 
-    // Fairness cap: events taken from one ring in one pass, so a hot producer
-    // cannot monopolise a drain.
+    // Fairness cap: taken from one ring in one pass, so a hot producer cannot
+    // monopolise a drain. Events for a fixed-size pipeline; BYTES for a
+    // variable-length one, where it is also the largest single sink call --
+    // raise it well above this default there (64 KiB is a reasonable start).
     std::size_t drain_batch = 512;
 
     // --- overload ---------------------------------------------------------

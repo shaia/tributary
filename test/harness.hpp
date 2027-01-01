@@ -8,12 +8,34 @@
 // fails the build rather than merely the eye of whoever is reading the output.
 
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstdint>
 #include <string>
 #include <thread>
 
 namespace tributary::test {
+
+// Polls `pred` until it holds or `timeout` passes, and returns whether it held.
+//
+// This replaces a fixed sleep before asserting on the consumer thread's
+// progress. A sleep that is ample on an idle developer machine is too short on
+// a loaded CI runner -- the consumer has to climb its whole spin-then-yield
+// ladder before it reaches the idle path -- and the check then fails for a
+// reason that has nothing to do with the code under test. test_seam's
+// "on_idle() was reached" check did exactly that under parallel load, on main
+// as well as on the branch that found it. Waiting for the condition itself is
+// both faster on a quiet machine and correct on a busy one; the timeout only
+// bounds a genuine failure, so it is generous.
+template <class Pred>
+bool wait_until(Pred&& pred, std::chrono::milliseconds timeout = std::chrono::seconds(10)) {
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    while (!pred()) {
+        if (std::chrono::steady_clock::now() >= deadline) return pred();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    return true;
+}
 
 // A start gate for producer threads. Hold every handle until the last one
 // exists.

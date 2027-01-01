@@ -143,15 +143,18 @@ private:
 // is a data race, and TSan called it on the first CI run -- correctly. It read
 // as benign on x86 because a byte store is atomic in practice there, which is
 // exactly the reasoning the ARM64 leg exists to refuse.
+//
+// The same argument applies to the counters the test polls while the consumer
+// is still running -- events, refusals, idle calls -- so those are atomic too.
+// closes_ is read only after stop() has joined the consumer, and needs nothing.
 class stalling_sink {
 public:
     std::size_t write(std::span<const event> b) noexcept {
-        ++batches_;
         if (!is_open()) {
-            ++refusals_;
+            refusals_.fetch_add(1, std::memory_order_relaxed);
             return 0;
         }
-        events_ += b.size();
+        events_.fetch_add(b.size(), std::memory_order_relaxed);
         return b.size();
     }
 
@@ -159,8 +162,13 @@ public:
     // progress here is what gets a recovered sink unstuck with no new events
     // arriving to drive a flush.
     bool on_idle() noexcept {
-        ++idle_calls_;
-        return is_open() && refusals_ > 0;
+        // Counted only after a refusal: on_idle() also runs on a pipeline that
+        // is merely quiet, before any event arrives, and those calls say
+        // nothing about the stalled-sink path. Consumer-only writes, so program
+        // order makes "after" exact.
+        const bool refused = refusals_.load(std::memory_order_relaxed) > 0;
+        if (refused) idle_calls_while_owed_.fetch_add(1, std::memory_order_relaxed);
+        return is_open() && refused;
     }
 
     void close() noexcept { ++closes_; }
@@ -169,19 +177,20 @@ public:
     // everything the test did beforehand becomes visible to the consumer.
     void open() noexcept { open_.store(true, std::memory_order_release); }
 
-    std::uint64_t events() const noexcept { return events_; }
-    std::uint64_t refusals() const noexcept { return refusals_; }
-    std::uint64_t idle_calls() const noexcept { return idle_calls_; }
+    std::uint64_t events() const noexcept { return events_.load(std::memory_order_relaxed); }
+    std::uint64_t refusals() const noexcept { return refusals_.load(std::memory_order_relaxed); }
+    std::uint64_t idle_calls_while_owed() const noexcept {
+        return idle_calls_while_owed_.load(std::memory_order_relaxed);
+    }
     std::uint64_t closes() const noexcept { return closes_; }
 
 private:
     [[nodiscard]] bool is_open() const noexcept { return open_.load(std::memory_order_acquire); }
 
     std::atomic<bool> open_{false};
-    std::uint64_t events_ = 0;
-    std::uint64_t batches_ = 0;
-    std::uint64_t refusals_ = 0;
-    std::uint64_t idle_calls_ = 0;
+    std::atomic<std::uint64_t> events_{0};
+    std::atomic<std::uint64_t> refusals_{0};
+    std::atomic<std::uint64_t> idle_calls_while_owed_{0};
     std::uint64_t closes_ = 0;
 };
 

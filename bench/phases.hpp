@@ -32,4 +32,9 @@ void bench_scan_ab();
 //    which sharding is meant to help -- see the file's header.
 void bench_sharding();
 
+// 6. Variable-length events through bytes_pipeline (try_claim/commit and
+//    zero_copy_drain): framing/ordering check plus throughput across payload
+//    sizes, and a representative workload for the Phase C profile gate.
+void bench_bytes();
+
 }  // namespace tributary::bench

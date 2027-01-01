@@ -235,11 +235,16 @@ struct alignas(default_traits::cache_line) recording_sink {
 // Refuses entirely until released, then accepts. on_idle() reports whether it
 // has become willing, which is what lets a stalled sink recover with no new
 // events arriving to drive another flush.
+//
+// The counters are atomic because the test reads them while the consumer is
+// still running and still writing them. seen_ needs nothing: the consumer does
+// not touch it until the sink opens, and the test reads it only after stop()
+// has joined.
 class stalling_byte_sink {
 public:
     std::size_t write(std::span<const std::byte> b) noexcept {
         if (!open_.load(std::memory_order_acquire)) {
-            ++refusals_;
+            refusals_.fetch_add(1, std::memory_order_relaxed);
             return 0;
         }
         seen_.insert(seen_.end(), b.begin(), b.end());
@@ -247,21 +252,30 @@ public:
     }
 
     bool on_idle() noexcept {
-        ++idle_calls_;
+        // Counted only once something has been refused. on_idle() is also
+        // called on a pipeline that is merely quiet -- before any event has
+        // arrived, say -- and a count that included those would pass the "owed
+        // a retry" check below without the retry path ever having run. Both
+        // fields are written by the consumer alone, so program order makes
+        // "after a refusal" exact.
+        if (refusals_.load(std::memory_order_relaxed) > 0)
+            idle_calls_while_owed_.fetch_add(1, std::memory_order_relaxed);
         return false;  // no progress of its own; the pipeline retries the flush
     }
 
     void open() noexcept { open_.store(true, std::memory_order_release); }
 
     const std::vector<std::byte>& seen() const noexcept { return seen_; }
-    std::uint64_t refusals() const noexcept { return refusals_; }
-    std::uint64_t idle_calls() const noexcept { return idle_calls_; }
+    std::uint64_t refusals() const noexcept { return refusals_.load(std::memory_order_relaxed); }
+    std::uint64_t idle_calls_while_owed() const noexcept {
+        return idle_calls_while_owed_.load(std::memory_order_relaxed);
+    }
 
 private:
     std::atomic<bool> open_{false};
     std::vector<std::byte> seen_;
-    std::uint64_t refusals_ = 0;
-    std::uint64_t idle_calls_ = 0;
+    std::atomic<std::uint64_t> refusals_{0};
+    std::atomic<std::uint64_t> idle_calls_while_owed_{0};
 };
 
 // Accepts a bounded prefix of every batch, so every offer is a short accept.
@@ -424,11 +438,13 @@ void test_stalled_sink_recovers() {
         }
     }
 
-    // Let the consumer discover the refusal and settle into the idle path.
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    // Wait for the consumer to discover the refusal and reach the idle path
+    // while still owed -- the state this test is about. Not a fixed sleep: see
+    // wait_until in harness.hpp for why that failed under load.
+    const bool settled = wait_until([&sink] { return sink.idle_calls_while_owed() > 0; });
     check(sink.refusals() > 0, "the sink actually refused (the setup is real)");
     check(sink.seen().empty(), "nothing was delivered while it was refusing");
-    check(sink.idle_calls() > 0, "on_idle() was reached while the strategy was owed a retry");
+    check(settled, "on_idle() was reached while the strategy was owed a retry");
 
     // Nothing new is pushed after this point. Everything that arrives now
     // arrives because the idle path retried a batch it was still holding.

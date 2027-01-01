@@ -32,6 +32,7 @@
 #include "detail/numa.hpp"
 #include "detail/thread.hpp"
 #include "drain.hpp"
+#include "bytes_channel.hpp"
 #include "fixed_channel.hpp"
 #include "options.hpp"
 #include "sink.hpp"
@@ -642,7 +643,7 @@ private:
             if (n == 0) sh.rings_empty.bump();
             total += n;
         });
-        if (total > 0) sh.drain.flush(sink);
+        if (total > 0) flush_drain(sh, sink);
         return total;
     }
 
@@ -662,7 +663,7 @@ private:
             if (n == 0) sh.rings_empty.bump();
             total += n;
         }
-        if (total > 0) sh.drain.flush(sink);
+        if (total > 0) flush_drain(sh, sink);
         return total;
     }
 
@@ -677,6 +678,18 @@ private:
         const std::size_t got = sh.drain.take(*ch, sink);
         sh.consumed.bump(got);
         return got;
+    }
+
+    // Every flush goes through here. For a strategy whose flush frees ring
+    // memory -- a zero-copy one retrying the ring it is owed -- that is
+    // consumption, and counting only take()'s return would under-report it by
+    // exactly the bytes that went out on a retry. For staged_drain this is the
+    // bare call: its flush empties its own buffer, already counted by take().
+    template <class S>
+    std::size_t flush_drain(shard_state& sh, S& sink) {
+        const std::size_t n = sh.drain.flush(sink);
+        if constexpr (flush_releases_ring<Drain>) sh.consumed.bump(n);
+        return n;
     }
 
     // The idle path. Returns true if anything moved, in which case the caller
@@ -697,7 +710,7 @@ private:
             if constexpr (has_on_idle<S>) progressed = sink.on_idle();
             // Not short-circuited: the retry is the point of being here, so the
             // flush has to happen whatever on_idle() reported.
-            const bool moved = sh.drain.flush(sink) > 0;
+            const bool moved = flush_drain(sh, sink) > 0;
             if (moved || progressed) return true;
         } else if constexpr (has_on_idle<S>) {
             if (sink.on_idle()) return true;
@@ -784,7 +797,7 @@ private:
         // rather than dropping it at the very last step.
         for (int attempt = 0; attempt < 64 && sh.drain.pending(); ++attempt) {
             if constexpr (has_on_idle<S>) (void)sink.on_idle();
-            sh.drain.flush(sink);
+            flush_drain(sh, sink);
             if (sh.drain.pending()) std::this_thread::yield();
         }
         if (sh.drain.pending()) report("sink would not accept the final batch");
@@ -885,6 +898,15 @@ private:
 // storage: no allocation, no indirection, no shared ownership on the hot path.
 template <class T, class Traits = default_traits>
 using pipeline = basic_pipeline<fixed_channel<T, Traits>, Traits>;
+
+// Variable-length events, as framed bytes. A producer writes straight into ring
+// memory with try_claim/commit (or copies with push), and the sink is handed
+// that same memory -- no staging copy on either side. ring_capacity and
+// drain_batch are in bytes; batch_capacity is unused. See event.hpp for what a
+// sink receives.
+template <class Traits = default_traits>
+using bytes_pipeline =
+    basic_pipeline<bytes_channel<Traits>, Traits, zero_copy_drain<bytes_channel<Traits>, Traits>>;
 
 }  // namespace TRIBUTARY_ABI
 }  // namespace tributary
