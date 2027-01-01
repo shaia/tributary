@@ -11,11 +11,11 @@ Many streams joining one river.
   sending, the consumer checks ~8 rings per loop, not all 64.
 - **Each doubling of consumers nearly doubles throughput.** 1.98× with two, 3.87× with four.
 
-> **Status: in development.** Phases A, B, and C are complete and their gates pass — Phase B's gate
-> is a clean ThreadSanitizer run on both x86-64 and ARM64, and Phase C's variable-length path
-> (`bytes_pipeline`) is TSan-clean on both architectures and profiled with zero staging copies. Phase
-> D (packaging, full CI matrix, `DESIGN.md`) is next. See [docs/PLAN.md](docs/PLAN.md) for the
-> roadmap and the phase gates. Not yet released, not yet API-stable.
+> **Status: roadmap Phases A–D implemented.** Fixed-size (`pipeline<T>`) and variable-length
+> zero-copy (`bytes_pipeline<>`) paths are complete, TSan-clean on Linux x86-64 and ARM64, and
+> packaged with `tributary-config.cmake`, `version.hpp`, an installed-package `example/`, full
+> multi-platform CI, and [docs/DESIGN.md](docs/DESIGN.md). See [docs/PLAN.md](docs/PLAN.md) for the
+> roadmap and gate records. Not yet tagged v1.0 / API-stable.
 
 ## What it's for
 
@@ -468,19 +468,21 @@ production.
 
 ## Roadmap
 
-- **Done.** Fixed-size events, per-producer SPSC rings, the active-bitmap wakeup handshake,
-  consumer sharding, bounded two-mode shutdown, NUMA binding and consumer pinning, and both halves
-  of the extension seam a second event model plugs into.
-- **In progress (Phase C).** Variable-length events: `bytes_channel`, `zero_copy_drain` and
-  `bytes_pipeline` are in, with zero-copy `try_claim`/`commit` on the producer side and exact-count
-  partial release on the consumer side. Still open: the phase gate (ThreadSanitizer in CI, and a
-  profile showing no staging copy) and a benchmark for the bytes path.
-- **Later (Phase D).** `DESIGN.md`, MSVC and macOS in CI, the `TRIBUTARY_CACHE_LINE=128` build,
-  clang-tidy and clang-format gates, and an `example/` built against the installed package.
+All four phases in [docs/PLAN.md](docs/PLAN.md) are implemented:
 
-The design arguments — memory ordering, the bitmap proof, the layout rules — currently live in
-[docs/PLAN.md](docs/PLAN.md) and in the header comments, which are written to be read. `DESIGN.md`
-will collect them.
+- **Phase A (done):** Fixed-size events, per-producer SPSC rings, active-bitmap wakeup handshake,
+  backpressure, bounded two-mode shutdown, and benchmark suite.
+- **Phase B (done):** >64 producers via two-level `active_set`, consumer sharding, `own_threads ==
+  false` (`poll()`/`run()`), NUMA binding, consumer pinning, and Linux x86-64 + ARM64 TSan CI.
+- **Phase C (done):** `Drain` policy seam, `claimable_channel`, `bytes_channel`, `zero_copy_drain`,
+  `bytes_pipeline`, `bench/bytes.cpp`, TSan clean on x86-64 and ARM64, and CPU profile verifying
+  zero staging copies.
+- **Phase D (done):** Generated `version.hpp`, `tributary-config.cmake`, installed-package
+  [example/](example/main.cpp) smoke test, reconciled `.clang-format` + `.clang-tidy`, full
+  Linux/Windows/macOS CI matrix, and [docs/DESIGN.md](docs/DESIGN.md).
+
+The memory-ordering proofs, layout rules, extension seam, and tradeoffs are collected in
+[docs/DESIGN.md](docs/DESIGN.md).
 
 ---
 
@@ -527,11 +529,12 @@ that the ordering is correct; only aarch64 can say that.
 
 ## Platform support
 
-**Tested in CI**, clang only: `linux-x64-release`, `linux-x64-tsan`, `linux-arm64-tsan`.
-
-**Supported but not yet in CI:** Windows and macOS, MSVC and gcc, ASan/UBSan legs, and the
-`TRIBUTARY_CACHE_LINE=128` build. These are Phase D. Treat them as "should work" rather than
-"verified".
+**Tested in CI:**
+- **Linux x86-64** (`ubuntu-24.04`): `gcc-14` Release, `clang` Release / ASan+UBSan / TSan /
+  `TRIBUTARY_CACHE_LINE=128`, installed-`example/` smoke test, `clang-format`, and `clang-tidy`.
+- **Linux ARM64** (`ubuntu-24.04-arm`): `clang` Release and TSan.
+- **Windows x64** (`windows-2022`): MSVC Release, `clang-cl` Release, and `clang++` ASan.
+- **macOS ARM64** (`macos-14`): Apple Clang Release (default 128-byte cache line) and TSan.
 
 Known platform ceilings, all of them reported rather than silent:
 
