@@ -36,6 +36,12 @@ set(TRIBUTARY_CACHE_LINE "" CACHE STRING "Override the cache-line size used for 
 
 find_package(Threads REQUIRED)
 
+set(TRIBUTARY_GENERATED_INCLUDE_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/include")
+configure_file(
+  ${CMAKE_CURRENT_SOURCE_DIR}/cmake/version.hpp.in
+  ${TRIBUTARY_GENERATED_INCLUDE_DIR}/tributary/version.hpp
+  @ONLY)
+
 # --- the library -----------------------------------------------------------
 #
 # Header-only: the pipeline is templated on its channel and its sink, so there
@@ -45,6 +51,7 @@ add_library(tributary::tributary ALIAS tributary)
 
 target_include_directories(tributary INTERFACE
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+  $<BUILD_INTERFACE:${TRIBUTARY_GENERATED_INCLUDE_DIR}>
   $<INSTALL_INTERFACE:include>)
 target_compile_features(tributary INTERFACE cxx_std_20)
 target_link_libraries(tributary INTERFACE Threads::Threads)
@@ -59,7 +66,8 @@ endif()
 add_library(tributary_dev_flags INTERFACE)
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "MSVC" OR CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
-  target_compile_options(tributary_dev_flags INTERFACE /W4 /permissive-)
+  # /wd4324: padding due to alignas(cache_line) is the design, not a hazard.
+  target_compile_options(tributary_dev_flags INTERFACE /W4 /permissive- /wd4324)
 else()
   target_compile_options(tributary_dev_flags INTERFACE -Wall -Wextra -Wpedantic -Wshadow)
 endif()
@@ -68,9 +76,14 @@ if(TRIBUTARY_SANITIZER)
   if(MSVC AND NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     message(FATAL_ERROR "TRIBUTARY_SANITIZER needs clang or gcc")
   endif()
-  target_compile_options(tributary_dev_flags INTERFACE
-    -fsanitize=${TRIBUTARY_SANITIZER} -fno-omit-frame-pointer -g)
-  target_link_options(tributary_dev_flags INTERFACE -fsanitize=${TRIBUTARY_SANITIZER})
+  if(CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+    target_compile_options(tributary_dev_flags INTERFACE
+      -fsanitize=${TRIBUTARY_SANITIZER} /Oy- /Z7)
+  else()
+    target_compile_options(tributary_dev_flags INTERFACE
+      -fsanitize=${TRIBUTARY_SANITIZER} -fno-omit-frame-pointer -g)
+    target_link_options(tributary_dev_flags INTERFACE -fsanitize=${TRIBUTARY_SANITIZER})
+  endif()
   # A sanitized and a plain build share one bin/, and silently overwriting each
   # other there is how you end up benchmarking an ASan binary.
   string(REPLACE "," "_" TRIBUTARY_SAN_SUFFIX ${TRIBUTARY_SANITIZER})
@@ -106,6 +119,8 @@ include(CMakePackageConfigHelpers)
 
 install(TARGETS tributary EXPORT tributary-targets)
 install(DIRECTORY include/tributary DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(FILES ${TRIBUTARY_GENERATED_INCLUDE_DIR}/tributary/version.hpp
+  DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/tributary)
 install(EXPORT tributary-targets
   FILE tributary-targets.cmake
   NAMESPACE tributary::
