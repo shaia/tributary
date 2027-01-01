@@ -95,10 +95,9 @@ if(TRIBUTARY_SANITIZER)
     # and is not.
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
     if(NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
-      # Older Clang GNU drivers (e.g. VS 2022's bundled Clang 19) default ASan
-      # linking to static MT unless told the MSVC runtime is the DLL variant.
-      target_compile_options(tributary_dev_flags INTERFACE -fms-runtime-lib=dll)
-      target_link_options(tributary_dev_flags INTERFACE -fms-runtime-lib=dll)
+      # GNU-driver clang++ defaults Windows ASan linking to static MT
+      # (clang_rt.asan_cxx) unless told to use the shared runtime matching /MD.
+      target_link_options(tributary_dev_flags INTERFACE -shared-libasan)
     endif()
   endif()
 else()

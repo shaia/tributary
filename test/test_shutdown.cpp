@@ -25,6 +25,9 @@ void test_drain_loses_nothing() {
 
     options opt;
     opt.max_producers = 8;
+    // Holds all kPer events per producer so drop-free drain does not depend on
+    // consumer scheduling speed on low-vCPU CI runners (e.g. 3-vCPU macOS).
+    opt.ring_capacity = 65536;
     opt.full = full_policy::spin_then_drop;
     opt.push_spin = 100'000;
 
