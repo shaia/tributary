@@ -578,17 +578,46 @@ reading against the argument there before being believed. Nothing to read.
   sink, a 7-bytes-per-call sink, a stalled sink that recovers, and oversized events as counted
   drops. Mutation-checked: an unaligned peek cap, frame-boundary rounding, unzeroed slack and a
   missing padding header each fail the suite.
-- **Gate:** ASan + TSan clean; no staging copy in the profile. *ASan:* `test_bytes` and `test_seam`
-  are clean under clang ASan on Windows; it is not in CI yet. *TSan:* clean on both legs, first run,
-  against `18dd420` (PR #6) with the Phase B configuration — clang 18.1.3, `RelWithDebInfo`,
-  `halt_on_error=1 exitcode=66`. 9/9 suites on each; `test_bytes` took 1.36 s on arm64 and 1.22 s
-  on x64, and its binary carries the `_thread` suffix, so it ran under the sanitizer rather than
-  being skipped. This is the first time `bytes_channel`'s acquire/release pairs on `head_`/`tail_`,
-  the consumer-private frame cursor, and the now-atomic test-sink counters met a race detector, and
-  the arm64 leg is the one that could have disagreed. *Profile:* not taken. By construction
-  `zero_copy_drain` has no buffer to copy into, but the gate asks for the profile, not for the
-  argument.
-- A `bytes` phase in `bench/`, so the gate's profile has something representative to run.
+- [x] A `bytes` phase in `bench/` (`bench/bytes.cpp`, Phase 6, runnable standalone via
+  `tributary_bench bytes`), so the gate's profile has something representative to run without mixing
+  `staged_drain` from Phases 1–5 into the sample set. Part 1 validates framing, exact byte/event
+  accounting, and per-producer order across 8 producers × 50k mixed 64–512 B events through
+  `for_each_event`; Part 2 sweeps 4 saturating producers (`try_claim`/`commit`, 1 MiB rings, 64 KiB
+  drain cap) across fixed and mixed payload sizes (67 checks, 0 failed):
+
+  ```text
+  payload       | offered M/s  accepted | sustained M/s  wire GiB/s | avg batch KiB
+  --------------+-----------------------+---------------------------+--------------
+  64 B          |      230.70     99.1% |        227.16       15.23 |           1.8
+  256 B         |      288.19     73.4% |        211.48       52.01 |          14.6
+  512 B         |      297.94     57.7% |        176.96       85.72 |          21.6
+  1024 B        |      246.53     41.6% |         94.50       90.83 |          19.9
+  mixed 64..512 |      576.75      8.5% |         47.59       13.23 |          30.5
+  ```
+
+  Measured on 24-thread x86-64, clang 23.1.6, `-O3`, Release.
+- [x] **Gate:** ASan + TSan clean; no staging copy in the profile. *ASan:* `test_bytes` and
+  `test_seam` are clean under clang ASan on Windows; it is not in CI yet. *TSan:* clean on both
+  legs, first run, against `18dd420` (PR #6) with the Phase B configuration — clang 18.1.3,
+  `RelWithDebInfo`, `halt_on_error=1 exitcode=66`. 9/9 suites on each; `test_bytes` took 1.36 s on
+  arm64 and 1.22 s on x64, and its binary carries the `_thread` suffix, so it ran under the
+  sanitizer rather than being skipped. This is the first time `bytes_channel`'s acquire/release
+  pairs on `head_`/`tail_`, the consumer-private frame cursor, and the now-atomic test-sink counters
+  met a race detector, and the arm64 leg is the one that could have disagreed. *Profile:* taken at
+  2 kHz against `tributary_bench bytes` (`RelWithDebInfo` with CodeView PDB, symbolized with
+  `llvm-symbolizer --inlines`, 107,499 total samples: 11,871 consumer, 47,416 producer) and paired
+  with `llvm-objdump` on `bytes.cpp.obj`:
+  - **Zero staging copies in the consumer profile (0 / 11,871 consumer samples)** in `memcpy`,
+    `memmove`, `memset`, `staged_drain`, `pop_batch`, or any allocator, and `llvm-objdump` confirms
+    zero calls to `memcpy`, `memmove`, or `memset` anywhere in the consumer drain path.
+  - Consumer CPU breakdown: **53.9%** in `bytes_channel::peek` (49.2% at `bytes_channel.hpp:238`,
+    the capping header-walk loop when a ring builds >64 KiB backlog), **37.5%** in
+    `wire_sink::write` (the sink's own sampled touch), **6.2%** in atomic loads (`tail_` / active
+    bitmap), and **2.4%** across `read_header`, `zero_copy_drain`, `head_` store, and OS wait/yield.
+  - That 49.2% in `peek`'s capping walk explains the `mixed 64..512` row above: at constant payload
+    size the hardware stride prefetcher predicts the header walk, whereas variable lengths turn it
+    into a data-dependent pointer chase once the ring backs up past `drain_batch`. A real
+    observation from taking the profile rather than arguing from construction.
 
 ### Phase D — packaging, CI, docs
 

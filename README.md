@@ -11,11 +11,11 @@ Many streams joining one river.
   sending, the consumer checks ~8 rings per loop, not all 64.
 - **Each doubling of consumers nearly doubles throughput.** 1.98× with two, 3.87× with four.
 
-> **Status: in development.** Phases A and B are complete and their gates pass — Phase B's gate is a
-> clean ThreadSanitizer run on both x86-64 and ARM64. Phase C is under way: variable-length events
-> (`bytes_pipeline`) are in and tested, and the phase gate is still open. See
-> [docs/PLAN.md](docs/PLAN.md) for the roadmap and the phase gates. Not yet released, not yet
-> API-stable.
+> **Status: in development.** Phases A, B, and C are complete and their gates pass — Phase B's gate
+> is a clean ThreadSanitizer run on both x86-64 and ARM64, and Phase C's variable-length path
+> (`bytes_pipeline`) is TSan-clean on both architectures and profiled with zero staging copies. Phase
+> D (packaging, full CI matrix, `DESIGN.md`) is next. See [docs/PLAN.md](docs/PLAN.md) for the
+> roadmap and the phase gates. Not yet released, not yet API-stable.
 
 ## What it's for
 
