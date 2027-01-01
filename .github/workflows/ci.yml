@@ -84,14 +84,14 @@ jobs:
             sanitizer: thread
             cache_line: ""
           - name: macos-arm64-release
-            runner: macos-14
+            runner: macos-15
             compiler: clang++
             packages: ""
             build_type: Release
             sanitizer: ""
             cache_line: ""
           - name: macos-arm64-tsan
-            runner: macos-14
+            runner: macos-15
             compiler: clang++
             packages: ""
             build_type: RelWithDebInfo
@@ -186,9 +186,10 @@ jobs:
           ASAN_OPTIONS: halt_on_error=1:detect_leaks=0
         run: |
           if ("${{ matrix.sanitizer }}" -eq "address") {
-            $dll = & "${{ matrix.compiler }}" -print-file-name=clang_rt.asan_dynamic-x86_64.dll
-            if (Test-Path $dll) {
-              $env:PATH = "$(Split-Path -Parent $dll);$env:PATH"
+            $res = (& "${{ matrix.compiler }}" -print-resource-dir).Trim()
+            $rt = Join-Path $res "lib\windows"
+            if (Test-Path $rt) {
+              $env:PATH = "$rt;$env:PATH"
             }
           }
           ctest --test-dir build --output-on-failure

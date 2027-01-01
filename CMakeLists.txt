@@ -94,6 +94,12 @@ if(TRIBUTARY_SANITIZER)
     # project at all -- a confusing failure that looks like a real lifetime bug
     # and is not.
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
+    if(NOT CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+      # Older Clang GNU drivers (e.g. VS 2022's bundled Clang 19) default ASan
+      # linking to static MT unless told the MSVC runtime is the DLL variant.
+      target_compile_options(tributary_dev_flags INTERFACE -fms-runtime-lib=dll)
+      target_link_options(tributary_dev_flags INTERFACE -fms-runtime-lib=dll)
+    endif()
   endif()
 else()
   set(TRIBUTARY_SUFFIX "")
