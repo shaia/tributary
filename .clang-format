@@ -6,6 +6,8 @@ ColumnLimit: 100
 IndentWidth: 4
 AccessModifierOffset: -4
 ContinuationIndentWidth: 4
+IndentPPDirectives: AfterHash
+PPIndentWidth: 2
 
 AllowShortFunctionsOnASingleLine: Inline
 AllowShortIfStatementsOnASingleLine: WithoutElse
@@ -18,7 +20,7 @@ ReflowComments: false
 
 DerivePointerAlignment: false
 PointerAlignment: Left
-SpaceAfterTemplateKeyword: false
+SpaceAfterTemplateKeyword: true
 AlwaysBreakTemplateDeclarations: Yes
 
 IncludeBlocks: Preserve

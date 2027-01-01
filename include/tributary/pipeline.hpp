@@ -25,6 +25,7 @@
 // would be an atomic refcount on the push path, which is exactly the contended
 // cache line this design exists to avoid.
 
+#include "bytes_channel.hpp"
 #include "channel.hpp"
 #include "detail/active_set.hpp"
 #include "detail/alloc.hpp"
@@ -32,7 +33,6 @@
 #include "detail/numa.hpp"
 #include "detail/thread.hpp"
 #include "drain.hpp"
-#include "bytes_channel.hpp"
 #include "fixed_channel.hpp"
 #include "options.hpp"
 #include "sink.hpp"
@@ -109,7 +109,10 @@ private:
     // counter line.
     struct alignas(cache_line) shard_state {
         shard_state(std::uint32_t slot_count, std::uint32_t first, const drain_config& dc)
-            : active(slot_count), begin(first), end(first + slot_count), count(slot_count),
+            : active(slot_count),
+              begin(first),
+              end(first + slot_count),
+              count(slot_count),
               drain(dc) {}
 
         active_set_t active;
@@ -318,11 +321,13 @@ public:
         // nothing at all until someone profiles remote memory traffic.
         if (opt_.numa_node != detail::numa::any_node && opt_.on_error) {
             if (!detail::numa::supported())
-                opt_.on_error("numa_node was requested but this build cannot bind memory; "
-                              "falling back to first touch");
+                opt_.on_error(
+                    "numa_node was requested but this build cannot bind memory; "
+                    "falling back to first touch");
             else if (!detail::numa::node_in_range(opt_.numa_node))
-                opt_.on_error("numa_node is out of range on this machine; "
-                              "falling back to first touch");
+                opt_.on_error(
+                    "numa_node is out of range on this machine; "
+                    "falling back to first touch");
         }
 
         cfg_ = hot_config{opt_.spin_before_park, opt_.park_timeout, opt_.scan};
@@ -361,7 +366,8 @@ public:
     // empty handle, and a caller that ignores that silently produces nothing.
     [[nodiscard]] producer register_producer() {
         const auto shard_count = static_cast<std::uint32_t>(shards_.size());
-        const std::uint32_t start = next_shard_.fetch_add(1, std::memory_order_relaxed) % shard_count;
+        const std::uint32_t start =
+            next_shard_.fetch_add(1, std::memory_order_relaxed) % shard_count;
         for (std::uint32_t s = 0; s < shard_count; ++s) {
             shard_state& sh = *shards_[(start + s) % shard_count];
             for (std::uint32_t i = sh.begin; i < sh.end; ++i) {
@@ -578,7 +584,8 @@ private:
         return p;
     }
 
-    void retire(std::uint32_t id, shard_state& sh, const typename active_set_t::token& tok) noexcept {
+    void retire(std::uint32_t id, shard_state& sh,
+                const typename active_set_t::token& tok) noexcept {
         // Release so the consumer, on seeing retiring, also sees the final
         // pushes. The slot stays unusable until the consumer publishes free.
         slots_[id].state.store(slot_state::retiring, std::memory_order_release);

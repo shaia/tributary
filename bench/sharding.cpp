@@ -67,7 +67,8 @@ public:
         std::uint64_t h = checksum_;
         for (const auto& r : b) {
             h ^= r.seq;
-            for (std::uint32_t i = 0; i < kSinkSpins; ++i) h = (h ^ 0x9e3779b97f4a7c15ULL) * 0x100000001b3ULL;
+            for (std::uint32_t i = 0; i < kSinkSpins; ++i)
+                h = (h ^ 0x9e3779b97f4a7c15ULL) * 0x100000001b3ULL;
         }
         checksum_ = h;
         events_ += b.size();
@@ -204,10 +205,11 @@ void bench_sharding() {
     constexpr std::uint32_t kWidest = kShardCounts[kLevels - 1];
 
     std::printf("\n=== phase 5: sharded throughput ===\n");
-    std::printf("%u saturating producers, sink cost %u dependent multiplies/event;"
-                " %d reps of %.1fs, median per statistic\n\n",
-                static_cast<unsigned>(kProducers), static_cast<unsigned>(kSinkSpins), kReps,
-                static_cast<double>(kRunNs) / 1e9);
+    std::printf(
+        "%u saturating producers, sink cost %u dependent multiplies/event;"
+        " %d reps of %.1fs, median per statistic\n\n",
+        static_cast<unsigned>(kProducers), static_cast<unsigned>(kSinkSpins), kReps,
+        static_cast<double>(kRunNs) / 1e9);
 
     // Producers and consumers each hold a core flat out. Measuring past that
     // reports the scheduler, not the library -- the same cap phase 2 applies.
@@ -223,8 +225,12 @@ void bench_sharding() {
     run_result r[kLevels];
     for (std::size_t i = 0; i < kLevels; ++i) r[i] = median_run(kShardCounts[i]);
 
-    std::printf("shards  producers/shard | sustained M/s   vs 1 shard | offered M/s  accepted  busiest shard\n");
-    std::printf("------------------------+---------------------------+--------------------------------------\n");
+    std::printf(
+        "shards  producers/shard | sustained M/s   vs 1 shard | offered M/s  accepted  busiest "
+        "shard\n");
+    std::printf(
+        "------------------------+---------------------------+-------------------------------------"
+        "-\n");
     for (std::size_t i = 0; i < kLevels; ++i) {
         const double vs1 = r[0].sustained_mps > 0.0 ? r[i].sustained_mps / r[0].sustained_mps : 0.0;
         std::printf("%-6u  %-15u |     %9.2f      %5.2fx |  %10.1f   %6.2f%%      %6.1f%%\n",

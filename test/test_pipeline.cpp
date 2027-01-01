@@ -114,9 +114,9 @@ void test_correctness(scan_policy scan) {
 
     // The mechanism check, not just the outcome: coalescing is working only if
     // writes to the shared line stay negligible next to the event count.
-    check(st.bitmap_writes < offered / 1000,
-          tag + "bitmap writes stayed negligible (" + std::to_string(st.bitmap_writes) + " for " +
-              std::to_string(offered) + " events)");
+    check(st.bitmap_writes < offered / 1000, tag + "bitmap writes stayed negligible (" +
+                                                 std::to_string(st.bitmap_writes) + " for " +
+                                                 std::to_string(offered) + " events)");
 }
 
 void test_scan_width() {
@@ -193,7 +193,8 @@ void test_registration_limits() {
 
     auto overflow = pipe.register_producer();
     check(!overflow.valid(), "registering past capacity returns an invalid handle");
-    check(!overflow.push(make_event(0, 1)), "an invalid handle refuses pushes rather than crashing");
+    check(!overflow.push(make_event(0, 1)),
+          "an invalid handle refuses pushes rather than crashing");
     check_eq(pipe.snapshot().registration_failures, 1,
              "the failed registration was counted, not silent");
 

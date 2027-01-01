@@ -33,8 +33,8 @@ namespace tributary::bench {
 // on. That agreement is what the static_assert is for.
 struct event {
     std::uint32_t producer_id;
-    std::uint32_t seq;    // per-producer, strictly increasing
-    std::int64_t send_ns; // INTENDED send time -- never a clock read, see pacer
+    std::uint32_t seq;     // per-producer, strictly increasing
+    std::int64_t send_ns;  // INTENDED send time -- never a clock read, see pacer
     std::byte payload[16];
 };
 
@@ -120,7 +120,7 @@ private:
 // averages away exactly the events under discussion.
 
 struct percentiles {
-    double p50 = 0.0;   // nanoseconds
+    double p50 = 0.0;  // nanoseconds
     double p99 = 0.0;
     double p999 = 0.0;
     std::size_t n = 0;

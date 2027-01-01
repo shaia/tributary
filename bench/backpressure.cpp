@@ -139,8 +139,7 @@ void overload() {
           "pushed + dropped == offered, exactly, while dropping");
     check(during.high_water <= opt.ring_capacity,
           "memory stayed bounded: ring depth never exceeded capacity");
-    check_le(static_cast<double>(worst_push.load()) / 1e6,
-             static_cast<double>(kMaxPushNs) / 1e6,
+    check_le(static_cast<double>(worst_push.load()) / 1e6, static_cast<double>(kMaxPushNs) / 1e6,
              "no producer blocked indefinitely (worst push, ms)");
     check_le(stop_ms, 1000.0, "abort returned promptly (ms)");
 }

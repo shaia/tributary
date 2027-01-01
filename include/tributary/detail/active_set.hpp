@@ -122,7 +122,8 @@ public:
         // fetch_and is seq_cst and precedes its leaf load. Either reap sees our
         // leaf bit and re-sets the summary, or our fetch_or lands after its
         // clear. Both interleavings leave the summary set.
-        const std::uint64_t prev_summary = t.summary->fetch_or(t.word_bit, std::memory_order_seq_cst);
+        const std::uint64_t prev_summary =
+            t.summary->fetch_or(t.word_bit, std::memory_order_seq_cst);
         writes_.add();
         return prev_summary == 0;
     }
@@ -204,8 +205,7 @@ private:
 
     template <class F>
     // NOLINTNEXTLINE(bugprone-easily-swappable-parameters) -- private, three call sites
-    static void visit_word(std::uint64_t snapshot, std::uint32_t base, std::uint32_t rotate,
-                           F& f) {
+    static void visit_word(std::uint64_t snapshot, std::uint32_t base, std::uint32_t rotate, F& f) {
         const int r = static_cast<int>(rotate % bits_per_word);
         // Bit k of the rotated word is bit (k + r) mod 64 of the snapshot.
         std::uint64_t m = std::rotr(snapshot, r);

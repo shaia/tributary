@@ -99,7 +99,9 @@ public:
         return true;
     }
 
-    void note_drop(std::uint64_t n = 1) noexcept { dropped_.fetch_add(n, std::memory_order_relaxed); }
+    void note_drop(std::uint64_t n = 1) noexcept {
+        dropped_.fetch_add(n, std::memory_order_relaxed);
+    }
 
     // --- consumer side ------------------------------------------------------
 
@@ -129,10 +131,14 @@ public:
     }
     std::uint64_t pushed() const noexcept { return pushed_.load(std::memory_order_relaxed); }
     std::uint64_t dropped() const noexcept { return dropped_.load(std::memory_order_relaxed); }
-    std::uint64_t high_water() const noexcept { return high_water_.load(std::memory_order_relaxed); }
+    std::uint64_t high_water() const noexcept {
+        return high_water_.load(std::memory_order_relaxed);
+    }
 
     std::uint64_t take_pushed() noexcept { return pushed_.exchange(0, std::memory_order_relaxed); }
-    std::uint64_t take_dropped() noexcept { return dropped_.exchange(0, std::memory_order_relaxed); }
+    std::uint64_t take_dropped() noexcept {
+        return dropped_.exchange(0, std::memory_order_relaxed);
+    }
     void reset_stats() noexcept {
         pushed_.store(0, std::memory_order_relaxed);
         dropped_.store(0, std::memory_order_relaxed);
@@ -306,8 +312,7 @@ static_assert(sink_for<recording_sink, byte_channel::batch_type>,
 std::vector<std::byte> payload_for(std::uint32_t i) {
     const std::size_t len = 1 + (i % 37);
     std::vector<std::byte> v(len);
-    for (std::size_t k = 0; k < len; ++k)
-        v[k] = static_cast<std::byte>((i + k) & 0xFF);
+    for (std::size_t k = 0; k < len; ++k) v[k] = static_cast<std::byte>((i + k) & 0xFF);
     return v;
 }
 
@@ -364,11 +369,12 @@ void test_claim_commit_round_trip() {
     check_eq(committed, kEvents, "every claim succeeded and was published");
     check(pipe.drain_completed(), "the drain finished inside its deadline");
     check_eq(sink.seen.size(), expected.size(), "every committed byte reached the sink");
-    check(sink.seen == expected, "the sink's output is exactly the concatenation of what was "
-                                 "committed, in order");
-    check(sink.batches < kEvents, "the consumer batched across events rather than one call each ("
-                                      + std::to_string(sink.batches) + " calls for "
-                                      + std::to_string(kEvents) + " events)");
+    check(sink.seen == expected,
+          "the sink's output is exactly the concatenation of what was "
+          "committed, in order");
+    check(sink.batches < kEvents, "the consumer batched across events rather than one call each (" +
+                                      std::to_string(sink.batches) + " calls for " +
+                                      std::to_string(kEvents) + " events)");
 }
 
 // A short accept on every offer. Nothing may be lost, and the sink must still

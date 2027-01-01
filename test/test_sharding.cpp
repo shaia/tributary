@@ -414,8 +414,7 @@ void test_no_missed_wakeup(scan_policy scan) {
         // is a relaxed atomic load for exactly this case.
         const std::uint64_t parks_before = pipe.snapshot().parks;
         const auto park_by = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-        while (pipe.snapshot().parks == parks_before &&
-               std::chrono::steady_clock::now() < park_by)
+        while (pipe.snapshot().parks == parks_before && std::chrono::steady_clock::now() < park_by)
             std::this_thread::yield();
         if (pipe.snapshot().parks == parks_before) continue;  // never settled; not a wakeup failure
         ++asleep;
@@ -613,7 +612,9 @@ void test_on_error_reports() {
     {
         options opt;
         opt.max_producers = 1;
-        opt.on_error = [&calls](std::string_view) { calls.fetch_add(1, std::memory_order_relaxed); };
+        opt.on_error = [&calls](std::string_view) {
+            calls.fetch_add(1, std::memory_order_relaxed);
+        };
 
         pipeline<event> pipe(opt);
         counting_sink sink;
@@ -635,7 +636,9 @@ void test_on_error_reports() {
         options opt;
         opt.max_producers = 4;
         opt.ring_capacity = 4096;
-        opt.on_error = [&calls](std::string_view) { calls.fetch_add(1, std::memory_order_relaxed); };
+        opt.on_error = [&calls](std::string_view) {
+            calls.fetch_add(1, std::memory_order_relaxed);
+        };
 
         pipeline<event> pipe(opt);
         slow_sink sink(std::chrono::milliseconds(10));
