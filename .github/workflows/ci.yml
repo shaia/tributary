@@ -41,7 +41,7 @@ jobs:
             build_type: Release
             sanitizer: ""
             cache_line: ""
-          - name: linux-x64-clang-release
+          - name: linux-x64-release
             runner: ubuntu-24.04
             compiler: clang++
             packages: ninja-build
@@ -55,7 +55,7 @@ jobs:
             build_type: RelWithDebInfo
             sanitizer: address,undefined
             cache_line: ""
-          - name: linux-x64-clang-tsan
+          - name: linux-x64-tsan
             runner: ubuntu-24.04
             compiler: clang++
             packages: ninja-build
@@ -76,7 +76,7 @@ jobs:
             build_type: Release
             sanitizer: ""
             cache_line: ""
-          - name: linux-arm64-clang-tsan
+          - name: linux-arm64-tsan
             runner: ubuntu-24.04-arm
             compiler: clang++
             packages: ninja-build
