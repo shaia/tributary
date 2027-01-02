@@ -99,9 +99,7 @@ public:
         return b.size();
     }
 
-    std::uint64_t delivered() const noexcept {
-        return delivered_.load(std::memory_order_acquire);
-    }
+    std::uint64_t delivered() const noexcept { return delivered_.load(std::memory_order_acquire); }
 
 private:
     std::atomic<std::uint64_t> delivered_{0};

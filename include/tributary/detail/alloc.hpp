@@ -145,7 +145,8 @@ template <class T, class... Args>
 aligned_ptr<T> make_aligned(Args&&... args) {
     const raw_block b = raw_alloc(sizeof(T), std::align_val_t{alignof(T)});
     try {
-        return aligned_ptr<T>(new (b.ptr) T(std::forward<Args>(args)...), aligned_deleter<T>{b.bound});
+        return aligned_ptr<T>(new (b.ptr) T(std::forward<Args>(args)...),
+                              aligned_deleter<T>{b.bound});
     } catch (...) {
         raw_free(b.ptr, sizeof(T), std::align_val_t{alignof(T)}, b.bound);
         throw;

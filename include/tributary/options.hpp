@@ -29,8 +29,8 @@ inline namespace TRIBUTARY_ABI {
 // mid-read. It needs sequence-numbered slots and reader validation, which is a
 // different data structure -- see DESIGN.md.
 enum class full_policy : std::uint8_t {
-    drop_newest,    // fail immediately, count it. Right when staleness beats stalling.
-    spin_then_drop, // bounded spin first, for bursty traffic the consumer will absorb.
+    drop_newest,     // fail immediately, count it. Right when staleness beats stalling.
+    spin_then_drop,  // bounded spin first, for bursty traffic the consumer will absorb.
 };
 
 // drain is lossless but bounded by a deadline; abort discards and returns fast.

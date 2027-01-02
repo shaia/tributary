@@ -208,32 +208,32 @@ void churn() {
     const auto st = pipe.snapshot();
     const std::uint64_t attempts = std::uint64_t{kWaves} * kWaveProducers;
 
-    std::printf("  churn      %llu/%llu registrations, pushed=%llu dropped=%llu delivered=%llu\n",
-                static_cast<unsigned long long>(registered),
-                static_cast<unsigned long long>(attempts),
-                static_cast<unsigned long long>(st.pushed),
-                static_cast<unsigned long long>(st.dropped),
-                static_cast<unsigned long long>(sink.events()));
+    std::printf(
+        "  churn      %llu/%llu registrations, pushed=%llu dropped=%llu delivered=%llu\n",
+        static_cast<unsigned long long>(registered), static_cast<unsigned long long>(attempts),
+        static_cast<unsigned long long>(st.pushed), static_cast<unsigned long long>(st.dropped),
+        static_cast<unsigned long long>(sink.events()));
 
-    check(registered == attempts,
-          "all " + std::to_string(attempts) + " registrations succeeded across " +
-              std::to_string(kWaves) + " waves through " + std::to_string(kChurnSlots) + " slots");
+    check(registered == attempts, "all " + std::to_string(attempts) +
+                                      " registrations succeeded across " + std::to_string(kWaves) +
+                                      " waves through " + std::to_string(kChurnSlots) + " slots");
     check(st.registration_failures == 0, "churn: no registration was refused");
     check(st.pushed + st.dropped == expected_pushes, "churn: pushed + dropped == offered");
     check(sink.events() == st.pushed, "churn: a retired producer's events still arrived");
-    check(sink.violations() == 0,
-          "churn: order held across slot reuse (" + std::to_string(sink.violations()) +
-              " violations, first: " + sink.first_violation() + ")");
+    check(sink.violations() == 0, "churn: order held across slot reuse (" +
+                                      std::to_string(sink.violations()) +
+                                      " violations, first: " + sink.first_violation() + ")");
 }
 
 }  // namespace
 
 void bench_correctness() {
     std::printf("\n=== phase 1: correctness under stress ===\n");
-    std::printf("%u producers x %u events, both scan policies; then %u waves of %u through %u slots\n\n",
-                static_cast<unsigned>(kProducers), static_cast<unsigned>(kPerProducer),
-                static_cast<unsigned>(kWaves), static_cast<unsigned>(kWaveProducers),
-                static_cast<unsigned>(kChurnSlots));
+    std::printf(
+        "%u producers x %u events, both scan policies; then %u waves of %u through %u slots\n\n",
+        static_cast<unsigned>(kProducers), static_cast<unsigned>(kPerProducer),
+        static_cast<unsigned>(kWaves), static_cast<unsigned>(kWaveProducers),
+        static_cast<unsigned>(kChurnSlots));
 
     under_stress(scan_policy::bitmap);
     under_stress(scan_policy::full_scan);

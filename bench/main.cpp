@@ -42,7 +42,8 @@ constexpr phase_entry kPhases[] = {
 
 void print_usage() {
     std::fprintf(stderr, "usage: tributary_bench [phase...]\nphases:");
-    for (const auto& p : kPhases) std::fprintf(stderr, " %.*s", static_cast<int>(p.name.size()), p.name.data());
+    for (const auto& p : kPhases)
+        std::fprintf(stderr, " %.*s", static_cast<int>(p.name.size()), p.name.data());
     std::fprintf(stderr, "\n");
 }
 

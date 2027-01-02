@@ -21,6 +21,7 @@
 #    define NOMINMAX
 #  endif
 #  include <windows.h>
+
 #  include <processthreadsapi.h>
 #elif defined(__linux__)
 #  include <pthread.h>

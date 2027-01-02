@@ -128,6 +128,8 @@ void run_pipeline_with_node(int node, const std::string& label) {
     int error_calls = 0;
     options opt;
     opt.max_producers = kProducers;
+    // Holds all kPer events even when 4 producers outrun 1 consumer on a 4-vCPU runner.
+    opt.ring_capacity = 8192;
     opt.numa_node = node;
     opt.full = full_policy::spin_then_drop;
     opt.push_spin = 100'000;  // this case is about allocation, not about drops

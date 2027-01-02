@@ -29,8 +29,8 @@ constexpr std::uint32_t kActive = 8;
 constexpr double kRatePerProducer = 100'000.0;  // events/s, each
 constexpr std::uint32_t kRegistered[] = {8, 16, 32, 64};
 constexpr int kReps = 5;
-constexpr std::int64_t kRunNs = 1'000'000'000;     // 1 s of paced load per run
-constexpr std::int64_t kStartDelayNs = 50'000'000; // every thread registers before t0
+constexpr std::int64_t kRunNs = 1'000'000'000;      // 1 s of paced load per run
+constexpr std::int64_t kStartDelayNs = 50'000'000;  // every thread registers before t0
 
 // Sample 1 in 4. A clock read is ~25 ns; recording every event would make the
 // instrument a measurable share of the consumer's budget, and the measurement
@@ -102,8 +102,8 @@ run_result one_run(scan_policy scan, std::uint32_t registered) {
 
     pipeline<event> pipe(opt);
 
-    const double expected = static_cast<double>(kActive) * kRatePerProducer *
-                            (static_cast<double>(kRunNs) / 1e9);
+    const double expected =
+        static_cast<double>(kActive) * kRatePerProducer * (static_cast<double>(kRunNs) / 1e9);
     latency_sink sink(static_cast<std::size_t>(expected / kSampleEvery * 1.25));
     pipe.start(sink);
 
@@ -200,9 +200,10 @@ void bench_scan_ab() {
     constexpr std::size_t kLevels = std::size(kRegistered);
 
     std::printf("\n=== phase 4: scan A/B ===\n");
-    std::printf("%u active producers at %.0fk ev/s each; %d reps of %.1fs, median per statistic\n\n",
-                static_cast<unsigned>(kActive), kRatePerProducer / 1000.0, kReps,
-                static_cast<double>(kRunNs) / 1e9);
+    std::printf(
+        "%u active producers at %.0fk ev/s each; %d reps of %.1fs, median per statistic\n\n",
+        static_cast<unsigned>(kActive), kRatePerProducer / 1000.0, kReps,
+        static_cast<double>(kRunNs) / 1e9);
 
     run_result full[kLevels];
     run_result bmp[kLevels];
@@ -211,8 +212,10 @@ void bench_scan_ab() {
         bmp[i] = median_run(scan_policy::bitmap, kRegistered[i]);
     }
 
-    std::printf("registered  scan   |   p50 us   p99 us  p99.9 us | probes/pass  bmp-writes   drop%%\n");
-    std::printf("-------------------+---------------------------+-------------------------------\n");
+    std::printf(
+        "registered  scan   |   p50 us   p99 us  p99.9 us | probes/pass  bmp-writes   drop%%\n");
+    std::printf(
+        "-------------------+---------------------------+-------------------------------\n");
     const auto row = [](std::uint32_t reg, const char* name, const run_result& r) {
         std::printf("%-10u  %-6s |  %7.2f  %7.2f   %7.2f |  %10.2f  %10.0f  %5.2f%%\n",
                     static_cast<unsigned>(reg), name, r.p50_us, r.p99_us, r.p999_us,

@@ -74,7 +74,7 @@ namespace tributary {
 inline namespace TRIBUTARY_ABI {
 
 using clock_type = std::chrono::steady_clock;
-using nanos      = std::chrono::nanoseconds;
+using nanos = std::chrono::nanoseconds;
 
 // The compile-time knobs. Pass your own type with the same members to change
 // them; every public template takes this as its last parameter.

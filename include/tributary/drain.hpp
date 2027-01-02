@@ -88,9 +88,7 @@ concept drains_into = drain_for<D> && requires(D& d, Channel& ch, S& sink) {
 // already counted on the way in, so for it this must stay false or every event
 // is counted twice.
 template <class D>
-concept flush_releases_ring = requires {
-    requires D::flush_releases_ring;
-};
+concept flush_releases_ring = requires { requires D::flush_releases_ring; };
 
 // TWO RULES FOR A STRATEGY THAT STAGES NOTHING.
 //

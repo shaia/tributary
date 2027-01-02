@@ -621,22 +621,25 @@ reading against the argument there before being believed. Nothing to read.
 
 ### Phase D — packaging, CI, docs
 
-- Install rules, export set, `tributary-config.cmake`, generated `version.hpp`
-- `example/` built against the **installed** package as a CI smoke test
-- CI: ubuntu-24.04 (gcc-14, clang) Release/ASan+UBSan/TSan; ubuntu-24.04-arm Release/TSan;
-  windows-2022 (MSVC, clang-cl) Release/ASan; macos-14 Release/TSan plus a
-  `TRIBUTARY_CACHE_LINE=128` build; clang-tidy and clang-format gates
-- **The clang-format gate will fail on day one unless `.clang-format` is reconciled first.** The
-  codebase does not currently conform to its own config, and this is not drift in the code — it is
-  the config failing to record two deliberate choices. `IndentPPDirectives` is unset, so it defaults
-  to `None`, while `thread.hpp` and `numa.hpp` both indent their platform `#if` ladders two spaces
-  after the hash for readability; setting `IndentPPDirectives: AfterHash` with `PPIndentWidth: 2`
-  takes `thread.hpp` from 10 violations to 1 and `numa.hpp` from 16 to 6. Separately `pipeline.hpp`
-  has 17 violations that predate any of this. Decide config-vs-code once, apply it in a single
-  formatting commit with no behaviour change in it, and only then turn the gate on — otherwise the
-  first green run is a reformat of the whole library mixed into whatever change happened to enable it
-- `DESIGN.md` — ordering arguments, the bitmap proof, the four decisions above, and "when the mutex
-  wins". A library must say when it is the wrong choice.
+- [x] Install rules, export set, `tributary-config.cmake`, generated `version.hpp`
+  (`cmake/version.hpp.in` installed to `include/tributary/version.hpp`, `CMakeLists.txt`)
+- [x] `example/` built against the **installed** package as a CI smoke test (`example/CMakeLists.txt`,
+  `example/main.cpp` exercising `version.hpp`, `pipeline<T>`, and `bytes_pipeline<>`; verified
+  locally via `cmake --install` + `find_package(tributary CONFIG REQUIRED)`)
+- [x] CI (`.github/workflows/ci.yml`): ubuntu-24.04 (`gcc-14`, `clang`) Release / ASan+UBSan / TSan /
+  `TRIBUTARY_CACHE_LINE=128`; ubuntu-24.04-arm Release / TSan; windows-2022 (MSVC, `clang-cl`,
+  `clang++` ASan); macos-14 Release / TSan; installed-`example/` smoke test; `clang-format` and
+  `clang-tidy` gates. Locally verified: MSVC `cl.exe` (9/9, zero warnings after `/wd4324` for
+  intentional `alignas(cache_line)` padding), `clang-cl` (zero warnings), `TRIBUTARY_CACHE_LINE=128`
+  (9/9, zero warnings), `clang-format --dry-run --Werror`, and `clang-tidy` across all 9 test
+  instantiations (0 warnings in `include/tributary/`).
+- [x] **Reconcile `.clang-format` first**, in a single formatting-only commit with no behaviour
+  change (`fdadcf1` on `feat/phase-d`): added `IndentPPDirectives: AfterHash` (`PPIndentWidth: 2`),
+  set `SpaceAfterTemplateKeyword: true` to match the codebase style, separated `<windows.h>` from
+  `<processthreadsapi.h>` in `detail/thread.hpp`, and formatted `include/`, `test/`, and `bench/`.
+- [x] `docs/DESIGN.md` — ordering arguments, the two-level bitmap proof, the four silent-failure
+  decisions, the `Drain` seam and fixed-vs-bytes tradeoffs, ambient NUMA placement, ABI tagging, and
+  "when the mutex wins".
 
 ---
 

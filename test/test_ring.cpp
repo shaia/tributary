@@ -110,9 +110,10 @@ static_assert(tributary::claimable_channel<claiming_channel>,
 static_assert(!tributary::staged_channel<claiming_channel>,
               "the two halves are independent: a channel may be written in place without being "
               "drainable by copying out");
-static_assert(!tributary::claimable_channel<uncommittable_channel>,
-              "reserving without being able to publish is not a claimable channel, so this contract "
-              "is not vacuous either");
+static_assert(
+    !tributary::claimable_channel<uncommittable_channel>,
+    "reserving without being able to publish is not a claimable channel, so this contract "
+    "is not vacuous either");
 static_assert(!tributary::claimable_channel<fixed_channel<event>>,
               "fixed_channel is staged-only, and that is a design choice rather than a gap: at 32 "
               "bytes the copy is cheaper than giving up cross-ring batching");
@@ -166,8 +167,8 @@ void test_wrap() {
             ++next_pop;
         }
     }
-    check(next_pop > 20, "the wrap test actually moved events (" + std::to_string(next_pop - 1) +
-                             " through)");
+    check(next_pop > 20,
+          "the wrap test actually moved events (" + std::to_string(next_pop - 1) + " through)");
     check(true, "wrap preserved FIFO order across " + std::to_string(next_push - 1) + " events");
 }
 

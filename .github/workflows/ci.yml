@@ -1,22 +1,18 @@
-# Three legs, deliberately. This is not the Phase D matrix -- it is the minimum
-# that can close the Phase B gate, pulled forward because the gate is
-# "TSan clean on Linux x86_64 and ARM64" and no developer machine here can run
-# TSan at all (clang rejects -fsanitize=thread for x86_64-pc-windows-msvc).
+# Phase D CI matrix.
 #
-# ARM64 is the leg that matters. x86 is TSO and reorders exactly one pair,
-# StoreLoad, so it hides the reordering the acquire/release reasoning in
-# active_set.hpp and pipeline.hpp exists to prevent. A green x86 run is not
-# evidence that the ordering is correct; only aarch64 can say that.
+# Covers:
+#   - Linux x86-64: gcc-14 Release, clang Release, clang ASan+UBSan, clang TSan,
+#                   and clang with TRIBUTARY_CACHE_LINE=128
+#   - Linux ARM64:  clang Release and clang TSan (weakly-ordered hardware -- the
+#                   leg that actually tests acquire/release ordering)
+#   - Windows x64:  MSVC Release, clang-cl Release, and clang++ ASan
+#   - macOS ARM64:  Apple Clang Release (default 128-byte cache line) and TSan
+#   - Packaging:    cmake --install + standalone example/ built against the
+#                   installed package via find_package(tributary CONFIG REQUIRED)
+#   - Lint:         clang-format --dry-run --Werror and clang-tidy on headers
 #
-# The Release leg is not redundant: a TSan failure needs a passing control, or
-# you cannot tell a race from a test that was broken to begin with.
-#
-# Still Phase D, deliberately absent: clang-tidy and clang-format gates, MSVC,
-# macOS, the TRIBUTARY_CACHE_LINE=128 build, and the example/ smoke test built
-# against the installed package.
-#
-# bench/ is not built here. It runs for minutes, and its numbers on a shared,
-# oversubscribed runner would describe the hypervisor rather than the library.
+# bench/ is deliberately not run here: its numbers on a shared, oversubscribed
+# runner describe the hypervisor rather than the library.
 
 name: ci
 
@@ -31,55 +27,224 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
+  test-unix:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.runner }}
     strategy:
-      fail-fast: false # one arch failing must not hide the other's result
+      fail-fast: false
       matrix:
         include:
-          - name: linux-x64-release
+          - name: linux-x64-gcc14-release
             runner: ubuntu-24.04
+            compiler: g++-14
+            packages: g++-14 ninja-build
             build_type: Release
             sanitizer: ""
+            cache_line: ""
+          - name: linux-x64-release
+            runner: ubuntu-24.04
+            compiler: clang++
+            packages: ninja-build
+            build_type: Release
+            sanitizer: ""
+            cache_line: ""
+          - name: linux-x64-clang-asan-ubsan
+            runner: ubuntu-24.04
+            compiler: clang++
+            packages: ninja-build
+            build_type: RelWithDebInfo
+            sanitizer: address,undefined
+            cache_line: ""
           - name: linux-x64-tsan
             runner: ubuntu-24.04
+            compiler: clang++
+            packages: ninja-build
             build_type: RelWithDebInfo
             sanitizer: thread
+            cache_line: ""
+          - name: linux-x64-clang-cl128
+            runner: ubuntu-24.04
+            compiler: clang++
+            packages: ninja-build
+            build_type: Release
+            sanitizer: ""
+            cache_line: "128"
+          - name: linux-arm64-clang-release
+            runner: ubuntu-24.04-arm
+            compiler: clang++
+            packages: ninja-build
+            build_type: Release
+            sanitizer: ""
+            cache_line: ""
           - name: linux-arm64-tsan
             runner: ubuntu-24.04-arm
+            compiler: clang++
+            packages: ninja-build
             build_type: RelWithDebInfo
             sanitizer: thread
+            cache_line: ""
+          - name: macos-arm64-release
+            runner: macos-15
+            compiler: clang++
+            packages: ""
+            build_type: Release
+            sanitizer: ""
+            cache_line: ""
+          - name: macos-arm64-tsan
+            runner: macos-15
+            compiler: clang++
+            packages: ""
+            build_type: RelWithDebInfo
+            sanitizer: thread
+            cache_line: ""
 
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: install build tools (linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ${{ matrix.packages }}
+
+      - name: install build tools (macos)
+        if: runner.os == 'macOS'
+        run: brew install ninja
+
+      - name: compiler version
+        run: ${{ matrix.compiler }} --version
+
+      # RelWithDebInfo rather than Debug for sanitizer legs: -O0 changes timing
+      # enough that the tight lock-free park/wake windows barely open.
+      - name: configure
+        run: >
+          cmake -S . -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+          -DCMAKE_CXX_COMPILER=${{ matrix.compiler }}
+          -DTRIBUTARY_BUILD_TESTS=ON
+          -DTRIBUTARY_BUILD_BENCH=OFF
+          -DTRIBUTARY_SANITIZER=${{ matrix.sanitizer }}
+          -DTRIBUTARY_CACHE_LINE=${{ matrix.cache_line }}
+
+      - name: build
+        run: cmake --build build
+
+      # halt_on_error + non-zero exitcode are what make a sanitizer report fail
+      # the job instead of printing and exiting 0.
+      - name: test
+        env:
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1:abort_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+          TSAN_OPTIONS: halt_on_error=1 exitcode=66 second_deadlock_stack=1
+        run: ctest --test-dir build --output-on-failure
+
+  test-windows:
+    name: ${{ matrix.name }}
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows-x64-msvc-release
+            compiler: cl
+            build_type: Release
+            sanitizer: ""
+          - name: windows-x64-clang-cl-release
+            compiler: clang-cl
+            build_type: Release
+            sanitizer: ""
+          - name: windows-x64-clang-asan
+            compiler: clang++
+            build_type: RelWithDebInfo
+            sanitizer: address
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ilammy/msvc-dev-cmd@v1
+
+      - name: compiler version
+        shell: pwsh
+        run: |
+          if ("${{ matrix.compiler }}" -eq "cl") { cl } else { & "${{ matrix.compiler }}" --version }
+
+      - name: configure
+        shell: pwsh
+        run: >
+          cmake -S . -B build -G Ninja
+          -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+          -DCMAKE_CXX_COMPILER=${{ matrix.compiler }}
+          -DTRIBUTARY_BUILD_TESTS=ON
+          -DTRIBUTARY_BUILD_BENCH=OFF
+          -DTRIBUTARY_SANITIZER=${{ matrix.sanitizer }}
+
+      - name: build
+        shell: pwsh
+        run: cmake --build build
+
+      - name: test
+        shell: pwsh
+        env:
+          ASAN_OPTIONS: halt_on_error=1:detect_leaks=0
+        run: |
+          if ("${{ matrix.sanitizer }}" -eq "address") {
+            $res = (& "${{ matrix.compiler }}" -print-resource-dir).Trim()
+            $rt = Join-Path $res "lib\windows"
+            if (Test-Path $rt) {
+              $env:PATH = "$rt;$env:PATH"
+            }
+          }
+          ctest --test-dir build --output-on-failure
+
+  install-example:
+    name: linux-install-example-smoke
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
       - name: install ninja
         run: sudo apt-get update && sudo apt-get install -y ninja-build
 
-      - name: compiler version
-        run: clang++ --version
+      - name: configure and install package
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_COMPILER=clang++ \
+            -DTRIBUTARY_BUILD_TESTS=OFF \
+            -DTRIBUTARY_BUILD_BENCH=OFF
+          cmake --install build --prefix "$PWD/install-prefix"
 
-      # RelWithDebInfo rather than Debug for the sanitizer legs: TSan needs
-      # frame pointers and symbols, which the flags already add, but an -O0
-      # build changes the timing enough that the park/wake windows this library
-      # cares about barely open.
-      - name: configure
+      - name: build and run example against installed package
+        run: |
+          cmake -S example -B build-example -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_COMPILER=clang++ \
+            -DCMAKE_PREFIX_PATH="$PWD/install-prefix"
+          cmake --build build-example
+          ./build-example/tributary_example
+
+  lint:
+    name: clang-format-and-tidy
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: install clang-format, clang-tidy, ninja
+        run: sudo apt-get update && sudo apt-get install -y clang-format clang-tidy ninja-build
+
+      - name: clang-format
+        run: |
+          find include test bench example -type f \( -name '*.hpp' -o -name '*.cpp' \) -print0 \
+            | xargs -0 clang-format --dry-run --Werror
+
+      - name: configure compile database
         run: >
           cmake -S . -B build -G Ninja
-          -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+          -DCMAKE_BUILD_TYPE=Release
           -DCMAKE_CXX_COMPILER=clang++
           -DTRIBUTARY_BUILD_TESTS=ON
           -DTRIBUTARY_BUILD_BENCH=OFF
-          -DTRIBUTARY_SANITIZER=${{ matrix.sanitizer }}
 
-      - name: build
-        run: cmake --build build
-
-      # halt_on_error + a non-zero exitcode are what make a race fail the job.
-      # Without them TSan prints its report and the process still exits 0, so
-      # ctest passes and the gate silently means nothing.
-      - name: test
-        env:
-          TSAN_OPTIONS: halt_on_error=1 exitcode=66 second_deadlock_stack=1
-        run: ctest --test-dir build --output-on-failure
+      - name: clang-tidy (library headers across all test instantiations)
+        run: |
+          clang-tidy -p build \
+            --line-filter='[{"name":"include/tributary"}]' \
+            test/*.cpp

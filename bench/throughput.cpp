@@ -66,8 +66,8 @@ constexpr std::int64_t kCostRunNs = 150'000'000;
 constexpr double kTargetTotalPerSec = 64e6;
 
 std::int64_t gap_for(std::uint32_t producers) noexcept {
-    return static_cast<std::int64_t>(static_cast<double>(kBurst) *
-                                     static_cast<double>(producers) / kTargetTotalPerSec * 1e9);
+    return static_cast<std::int64_t>(static_cast<double>(kBurst) * static_cast<double>(producers) /
+                                     kTargetTotalPerSec * 1e9);
 }
 
 // The untimed gap between bursts. Yields rather than spinning on PAUSE, which
@@ -183,8 +183,8 @@ cost_result push_cost_raw(std::uint32_t producers) {
     for (std::uint32_t p = 0; p < producers; ++p) {
         ts.emplace_back([&channels, &per, p, producers] {
             fixed_channel<event>& ch = *channels[p];
-            per[p] = run_bursts(p, gap_for(producers),
-                                [&ch](const event& r) { return ch.try_push(r); });
+            per[p] =
+                run_bursts(p, gap_for(producers), [&ch](const event& r) { return ch.try_push(r); });
         });
     }
     for (auto& t : ts) t.join();
@@ -215,8 +215,8 @@ cost_result push_cost_pipeline(std::uint32_t producers) {
         ts.emplace_back([&pipe, &per, p, producers] {
             auto h = pipe.register_producer();
             if (!h) return;
-            per[p] = run_bursts(h.id(), gap_for(producers),
-                                [&h](const event& r) { return h.push(r); });
+            per[p] =
+                run_bursts(h.id(), gap_for(producers), [&h](const event& r) { return h.push(r); });
         });
     }
     for (auto& t : ts) t.join();
@@ -339,15 +339,16 @@ void bench_throughput() {
     constexpr std::size_t kLevels = std::size(kProducerCounts);
 
     std::printf("\n=== phase 2: throughput ===\n");
-    std::printf("push cost: paced bursts of %zu, %.0f ms; overload: saturating, %.0f ms;"
-                " warm-up discarded, median of %d\n\n",
-                kBurst, static_cast<double>(kCostRunNs) / 1e6,
-                static_cast<double>(kSatRunNs) / 1e6, kReps);
+    std::printf(
+        "push cost: paced bursts of %zu, %.0f ms; overload: saturating, %.0f ms;"
+        " warm-up discarded, median of %d\n\n",
+        kBurst, static_cast<double>(kCostRunNs) / 1e6, static_cast<double>(kSatRunNs) / 1e6, kReps);
 
     const unsigned cores = std::thread::hardware_concurrency();
     if (cores != 0 && kProducerCounts[kLevels - 1] + 1 > cores)
-        note("the widest point oversubscribes this machine; past that the numbers describe "
-             "the OS scheduler rather than the queue");
+        note(
+            "the widest point oversubscribes this machine; past that the numbers describe "
+            "the OS scheduler rather than the queue");
 
     cost_result raw[kLevels];
     cost_result pipe[kLevels];
@@ -402,9 +403,9 @@ void bench_throughput() {
              "ns/push (no-signal) does not climb from 4 to 32 producers -- the shape is the claim");
 
     for (std::size_t i = 0; i < kLevels; ++i)
-        check(pipe[i].ns_per_push >= raw[i].ns_per_push,
-              "the handshake costs something at " + std::to_string(kProducerCounts[i]) +
-                  " producers, and the arms say so");
+        check(pipe[i].ns_per_push >= raw[i].ns_per_push, "the handshake costs something at " +
+                                                             std::to_string(kProducerCounts[i]) +
+                                                             " producers, and the arms say so");
 
     note("no-signal is the RING ALONE: no consumer scan, no staging, no sink, no handshake.");
     note("It is a floor, not the pipeline with a feature switched off.");

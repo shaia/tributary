@@ -68,7 +68,9 @@ void check_le(double got, double limit, const std::string& what) {
     std::printf("  FAIL  %s  (%.2f > %.2f)\n", what.c_str(), got, limit);
 }
 
-void note(const std::string& what) { std::printf("  note  %s\n", what.c_str()); }
+void note(const std::string& what) {
+    std::printf("  note  %s\n", what.c_str());
+}
 
 void phase_verdict(const char* phase) {
     std::printf("\n%s: %d checks, %d failed\n", phase, g_phase_checks, g_phase_failures);

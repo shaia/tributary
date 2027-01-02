@@ -44,7 +44,7 @@ constexpr std::uint32_t kProducers = 4;
 constexpr int kReps = 3;
 constexpr std::int64_t kRunNs = 300'000'000;  // 0.3 s of saturating load per run
 constexpr std::uint64_t kClockEvery = 256;
-constexpr std::size_t kRingBytes = 1U << 20;      // 1 MiB per producer
+constexpr std::size_t kRingBytes = 1U << 20;         // 1 MiB per producer
 constexpr std::size_t kDrainBatchBytes = 64U << 10;  // 64 KiB cap per sink call
 
 struct payload_spec {
@@ -54,11 +54,8 @@ struct payload_spec {
 };
 
 constexpr payload_spec kSpecs[] = {
-    {"64 B", 64, 64},
-    {"256 B", 256, 256},
-    {"512 B", 512, 512},
-    {"1024 B", 1024, 1024},
-    {"mixed 64..512", 64, 512},
+    {"64 B", 64, 64},       {"256 B", 256, 256},        {"512 B", 512, 512},
+    {"1024 B", 1024, 1024}, {"mixed 64..512", 64, 512},
 };
 
 struct xorshift64 {
@@ -286,9 +283,9 @@ bytes_run_result one_throughput_run(const payload_spec& spec) {
         total > 0 ? static_cast<double>(st.pushed) / static_cast<double>(total) * 100.0 : 0.0;
     r.sustained_mps = static_cast<double>(st.pushed) / secs / 1e6;
     r.sustained_gib_s = static_cast<double>(sink.bytes) / secs / kGiB;
-    r.avg_batch_kib = sink.batches > 0
-                          ? static_cast<double>(sink.bytes) / static_cast<double>(sink.batches) / 1024.0
-                          : 0.0;
+    r.avg_batch_kib = sink.batches > 0 ? static_cast<double>(sink.bytes) /
+                                             static_cast<double>(sink.batches) / 1024.0
+                                       : 0.0;
     return r;
 }
 
@@ -326,21 +323,25 @@ void bench_bytes() {
     constexpr std::size_t kLevels = std::size(kSpecs);
 
     std::printf("\n=== phase 6: variable-length events (bytes_pipeline) ===\n");
-    std::printf("correctness: %u producers x %u mixed 64..512 B events (try_claim/commit + "
-                "for_each_event)\n",
-                static_cast<unsigned>(kCheckProducers), static_cast<unsigned>(kCheckPerProducer));
+    std::printf(
+        "correctness: %u producers x %u mixed 64..512 B events (try_claim/commit + "
+        "for_each_event)\n",
+        static_cast<unsigned>(kCheckProducers), static_cast<unsigned>(kCheckPerProducer));
     run_correctness_check();
 
-    std::printf("\nthroughput: %u saturating producers, %zu KiB ring/producer, %zu KiB drain cap, "
-                "%.1f s, warm-up discarded, median of %d\n\n",
-                static_cast<unsigned>(kProducers), kRingBytes / 1024, kDrainBatchBytes / 1024,
-                static_cast<double>(kRunNs) / 1e9, kReps);
+    std::printf(
+        "\nthroughput: %u saturating producers, %zu KiB ring/producer, %zu KiB drain cap, "
+        "%.1f s, warm-up discarded, median of %d\n\n",
+        static_cast<unsigned>(kProducers), kRingBytes / 1024, kDrainBatchBytes / 1024,
+        static_cast<double>(kRunNs) / 1e9, kReps);
 
     bytes_run_result rows[kLevels];
     for (std::size_t i = 0; i < kLevels; ++i) rows[i] = median_throughput_run(kSpecs[i]);
 
-    std::printf("payload       | offered M/s  accepted | sustained M/s  wire GiB/s | avg batch KiB\n");
-    std::printf("--------------+-----------------------+---------------------------+--------------\n");
+    std::printf(
+        "payload       | offered M/s  accepted | sustained M/s  wire GiB/s | avg batch KiB\n");
+    std::printf(
+        "--------------+-----------------------+---------------------------+--------------\n");
     for (std::size_t i = 0; i < kLevels; ++i) {
         std::printf("%-13s | %11.2f  %7.1f%% | %13.2f  %10.2f | %13.1f\n", kSpecs[i].label,
                     rows[i].offered_mps, rows[i].accepted_pct, rows[i].sustained_mps,
