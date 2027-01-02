@@ -7,6 +7,8 @@
 #define TRIBUTARY_VERSION_MAJOR @PROJECT_VERSION_MAJOR@
 #define TRIBUTARY_VERSION_MINOR @PROJECT_VERSION_MINOR@
 #define TRIBUTARY_VERSION_PATCH @PROJECT_VERSION_PATCH@
+#define TRIBUTARY_VERSION \
+    ((TRIBUTARY_VERSION_MAJOR * 10000) + (TRIBUTARY_VERSION_MINOR * 100) + TRIBUTARY_VERSION_PATCH)
 #define TRIBUTARY_VERSION_STRING "@PROJECT_VERSION@"
 
 namespace tributary {
@@ -14,6 +16,8 @@ namespace tributary {
 inline constexpr unsigned version_major = @PROJECT_VERSION_MAJOR@U;
 inline constexpr unsigned version_minor = @PROJECT_VERSION_MINOR@U;
 inline constexpr unsigned version_patch = @PROJECT_VERSION_PATCH@U;
+inline constexpr unsigned version_number =
+    (version_major * 10000U) + (version_minor * 100U) + version_patch;
 inline constexpr std::string_view version_string = "@PROJECT_VERSION@";
 
 }  // namespace tributary

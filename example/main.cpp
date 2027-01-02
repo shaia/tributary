@@ -121,6 +121,7 @@ bool run_bytes_example() {
 }  // namespace
 
 int main() {
+    static_assert(TRIBUTARY_VERSION == tributary::version_number);
     std::printf("tributary %.*s example\n", static_cast<int>(tributary::version_string.size()),
                 tributary::version_string.data());
     if (!run_fixed_example()) {
