@@ -707,8 +707,8 @@ private:
         // draining after the flag was consumed would otherwise stay retiring
         // forever with its bitmap bit set, and the consumer would spin instead
         // of ever parking.
-        sh.retire_pending.store(false, std::memory_order_relaxed);
-        reclaim_retired(sh);
+        sh.retire_pending.exchange(false, std::memory_order_acq_rel);
+        if (reclaim_retired(sh)) sh.retire_pending.store(true, std::memory_order_relaxed);
 
         // The only place a sink holding a partially written batch gets unstuck
         // when no new events are arriving.
@@ -763,18 +763,29 @@ private:
     // slots: 144 of 320 registrations succeeded before this, 320 after.
     void reclaim_if_pending(shard_state& sh) noexcept {
         if (!sh.retire_pending.load(std::memory_order_acquire)) return;
-        // Clear before scanning, so a retirement that lands during the scan
-        // sets the flag again and is picked up next pass rather than lost.
-        sh.retire_pending.store(false, std::memory_order_relaxed);
-        reclaim_retired(sh);
+        // Exchange rather than relaxed store: in retire_pending's modification
+        // order, either a concurrent retire() precedes this exchange (so its
+        // release store of slot_state::retiring is visible below) or follows it
+        // (leaving the flag true for the next pass).
+        sh.retire_pending.exchange(false, std::memory_order_acq_rel);
+        // If any retiring slot still had buffered events and could not be freed
+        // yet, keep the flag armed so the pass that finishes draining it
+        // reclaims it immediately instead of waiting for the idle path.
+        if (reclaim_retired(sh)) sh.retire_pending.store(true, std::memory_order_relaxed);
     }
 
     // Only the consumer publishes free, and only after the ring is empty.
-    void reclaim_retired(shard_state& sh) noexcept {
+    // Returns true if any retiring slot still held events and could not be
+    // reclaimed yet.
+    bool reclaim_retired(shard_state& sh) noexcept {
+        bool still_retiring = false;
         for (std::uint32_t i = sh.begin; i < sh.end; ++i) {
             producer_slot& sl = slots_[i];
             if (sl.state.load(std::memory_order_acquire) != slot_state::retiring) continue;
-            if (sl.channel && !sl.channel->empty_now()) continue;
+            if (sl.channel && !sl.channel->empty_now()) {
+                still_retiring = true;
+                continue;
+            }
 
             // Roll the departing producer's counters into the lifetime totals
             // before the slot becomes reusable. Registration resets the
@@ -787,6 +798,7 @@ private:
             sh.active.clear(i - sh.begin);
             sl.state.store(slot_state::free, std::memory_order_release);
         }
+        return still_retiring;
     }
 
     template <class S>
